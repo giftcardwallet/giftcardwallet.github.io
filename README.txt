@@ -20,6 +20,11 @@ A forgotten backup password cannot be reset.
 
 Menu > Add a monthly backup alert makes a repeating calendar event.
 
+Passcode (optional)
+Menu > Set a passcode encrypts both saved copies and the backup key on the phone. It locks when the app is opened, and after 5 minutes away.
+A forgotten passcode cannot be reset. Erase the wallet and restore a backup.
+Without a passcode, any script on the same web address can read the cards. Give this app its own address.
+
 Cards that lose value
 Enter the monthly fee and the date fees start. The app estimates the balance, moves the card up the stack and adds alerts.
 Logging a purchase moves the fee date one year ahead, which follows US rules.

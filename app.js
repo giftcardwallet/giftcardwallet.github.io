@@ -41,22 +41,32 @@ const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 let readable=true;
 /* Backup status. The saved key opens backup files only; the cards beside it are no more secret than it is. */
 const BK='giftwallet.backup';let bk={};try{bk=JSON.parse(localStorage.getItem(BK))||{}}catch{}
-const setBk=o=>{bk={...bk,...o};try{localStorage.setItem(BK,JSON.stringify(bk))}catch{}};
+const setBk=o=>{bk={...bk,...o};const{key,...rest}=bk;try{localStorage.setItem(BK,JSON.stringify(vault?rest:bk))}catch{}if(vault&&'key'in o)persist()};
+/* Passcode lock. With a passcode set, both copies of the wallet and the backup key are stored encrypted (AES-GCM).
+   A random key encrypts the data, and a key made from the passcode (PBKDF2) encrypts that random key. */
+let vault=null,sealed=false,good=null,chain=Promise.resolve();
 /* PREV is a second copy of the wallet. It is used if the main copy is ever damaged or missing. */
 const PREV=KEY+'.prev',open1=r=>JSON.parse(r).cards.map(clean).filter(Boolean);let rescued='';
-function read(){let r;try{r=localStorage.getItem(KEY);readable=true}catch(e){readable=false;return[]}
+const isV2=t=>{try{const j=JSON.parse(t);return j&&j.v===2&&j.wrap?j:null}catch{return null}};
+function read(){if(sealed)return[];if(vault)return cards.slice();let r;try{r=localStorage.getItem(KEY);readable=true}catch(e){readable=false;return[]}
+  if(r&&isV2(r)){location.reload();return cards}
   let p=null;try{p=localStorage.getItem(PREV)}catch{}
   if(!r&&!p)return[];try{if(r)return open1(r)}catch{}
-  try{if(r)localStorage.setItem(KEY+'.damaged',r)}catch{}
   let list=[];rescued='none';try{if(p){list=open1(p);rescued='prev'}}catch{}
-  try{localStorage.setItem(KEY,JSON.stringify({v:1,cards:list}))}catch{}
+  /* An unreadable copy is kept only when there was nothing to recover from. */
+  try{if(rescued==='none'&&r)localStorage.setItem(KEY+'.damaged',r);else localStorage.removeItem(KEY+'.damaged');localStorage.setItem(KEY,JSON.stringify({v:1,cards:list}))}catch{}
   return list}
-function write(list){if(!readable){toast('This browser does not allow the app to save. Turn off private browsing, then open the app again.');return false}try{const t=JSON.stringify({v:1,cards:list});try{localStorage.setItem(KEY,t)}catch(e){if(!localStorage.getItem(PREV))throw e;const old=localStorage.getItem(PREV);localStorage.removeItem(PREV);try{localStorage.setItem(KEY,t)}catch(x){try{localStorage.setItem(PREV,old)}catch{}throw x}}try{localStorage.setItem(PREV,t)}catch{localStorage.removeItem(PREV)}cards=list;setBk({dirty:true});draw();return true}catch(e){toast('This browser would not save. Free some space or turn off private browsing.');return false}}
+function store(t){try{localStorage.setItem(KEY,t)}catch(e){const old=localStorage.getItem(PREV);if(!old)throw e;localStorage.removeItem(PREV);try{localStorage.setItem(KEY,t)}catch(x){try{localStorage.setItem(PREV,old)}catch{}throw x}}try{localStorage.setItem(PREV,t)}catch{localStorage.removeItem(PREV)}}
+/* Encrypted saves run one at a time, in order, and always save the newest state. */
+function persist(){const v=vault;return chain=chain.then(async()=>{if(!v||vault!==v)return;const now=cards;try{const iv=crypto.getRandomValues(new Uint8Array(12)),data=await crypto.subtle.encrypt({name:'AES-GCM',iv},v.dk,new TextEncoder().encode(JSON.stringify({cards:now,bkey:bk.key||''})));if(vault!==v)return;store(JSON.stringify({v:2,...v.head,iv:b64(iv),data:b64(data)}));good=now}catch(e){console.warn(e);if(cards===now&&good){cards=good;draw()}toast('This phone could not save the last change. Free some space and try again.')}})}
+function write(list){if(sealed)return false;if(vault){cards=list;setBk({dirty:true});persist();draw();return true}
+  if(!readable){toast('This browser does not allow the app to save. Turn off private browsing, then open the app again.');return false}
+  try{if(isV2(localStorage.getItem(KEY))){location.reload();return false}store(JSON.stringify({v:1,cards:list}));cards=list;setBk({dirty:true});draw();return true}catch(e){toast('This browser would not save. Free some space or turn off private browsing.');return false}}
 /* Always merge into what is stored now, in case a second tab changed it. */
 const put=c=>{c={...c,updated:Date.now()};const ok=write(read().filter(x=>x.id!==c.id).concat(c));if(ok)navigator.storage?.persist?.().catch(()=>{});return ok};
 const del=c=>write(read().filter(x=>x.id!==c.id));
 const get=id=>cards.find(c=>c.id===id);
-addEventListener('storage',e=>{if(e.key===BK)try{bk=JSON.parse(e.newValue)||{}}catch{}if(e.key===KEY){cards=read();draw()}});
+addEventListener('storage',e=>{if(e.key===BK)try{bk=JSON.parse(e.newValue)||{}}catch{}if(e.key===KEY){if(vault||sealed||(e.newValue&&isV2(e.newValue)))location.reload();else{cards=read();draw()}}});
 
 /* Wallet */
 const order=(a,b)=>{const x=soon(a),y=soon(b);return x===y?b.balance-a.balance:x<y?-1:1};
@@ -64,7 +74,7 @@ const when=c=>{const n=left(c),f=feeState(c);if(live(c)&&f.next&&(f.est<=0||days
   return c.balance<=0?'Used up':n===Infinity?'No expiration':n<0?'Expired':n===0?'Expires today':n===1?'Expires tomorrow':n<=60?`${n} days left`:'Expires '+nice(c.expires)};
 const tag=c=>`<span class="when ${live(c)&&(soon(c)<=30||feeState(c).n)?'hot':''}">${esc(when(c))}</span>`;
 function draw(){
-  nag();
+  nag();if($('movedSum')){const l=cards.filter(live);$('movedSum').textContent=`${cards.length} ${cards.length===1?'card':'cards'} in all, and ${usd(l.reduce((s,c)=>s+est(c),0))} left to spend`}
   const act=cards.filter(live).sort(order),n=act[0];
   $('total').textContent=usd(act.reduce((s,c)=>s+est(c),0));
   const why=c=>{const f=feeState(c);return f.next&&f.est>0&&daysTo(f.next)<=left(c)?(f.charging?'next fee ':'fees start ')+nice(f.next):left(c)===0?'expires today':left(c)===1?'expires tomorrow':'expires '+nice(c.expires)};
@@ -243,12 +253,13 @@ async function seal(){const iv=crypto.getRandomValues(new Uint8Array(12)),made=D
   return JSON.stringify({app:'giftwallet',v:2,kdf:'PBKDF2-SHA256',iter:bk.iter,salt:bk.salt,iv:b64(iv),data:b64(data)})}
 async function unseal(j,key){const d=await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(j.iv)},await aes(key,'decrypt'),un64(j.data));return JSON.parse(new TextDecoder().decode(d))}
 let passDone=null;
-function askPass(kind,done){passDone=done;const make=kind==='make';
+function askPass(kind,done,title,hint,min=10){passDone=done;const make=kind==='make';$('passForm').dataset.min=min;$('p-user').value=min===10?'Gift Card Wallet backup':'Gift Card Wallet passcode';
   $('passTitle').textContent=make?'Choose a backup password':'Enter the backup password';
   $('passHint').textContent=make?'Use at least 10 characters, and let your iPhone save it. Nobody can open the backup without it, and it cannot be reset.':'This is the password you chose when you made the backup.';
+  if(title){$('passTitle').textContent=title;$('passHint').textContent=hint}
   $('p-one').value=$('p-two').value='';$('p-one').autocomplete=make?'new-password':'current-password';$('p-twoRow').hidden=!make;$('passForm').dataset.make=make?1:'';err('passErr');$('passGo').disabled=false;$('passDlg').showModal()}
 $('passForm').onsubmit=async e=>{e.preventDefault();const p=$('p-one').value;if($('passGo').disabled)return;
-  if($('passForm').dataset.make){if(p.length<10)return err('passErr','Use at least 10 characters.');if(p!==$('p-two').value)return err('passErr','The two passwords do not match.')}else if(!p)return err('passErr','Enter the password.');
+  if($('passForm').dataset.make){const min=+$('passForm').dataset.min;if(p.length<min)return err('passErr',`Use at least ${min} characters.`);if(p!==$('p-two').value)return err('passErr','The two passwords do not match.')}else if(!p)return err('passErr','Enter the password.');
   err('passErr');$('passGo').disabled=true;
   try{const m=await passDone(p);if(m)err('passErr',m);else $('passDlg').close()}catch(x){console.warn(x);err('passErr','This browser could not do that. Open the app from its https address.')}finally{$('passGo').disabled=false}};
 $('passDlg').addEventListener('close',()=>{$('p-one').value=$('p-two').value='';passDone=null});
@@ -264,11 +275,11 @@ $('fileGo').onclick=()=>saveBackup(ready,false);
 $('backup').onclick=$('nagBtn').onclick=backup;$('newpass').onclick=newPass;
 $('nagNo').onclick=()=>{setBk({later:Date.now()+3*864e5});draw()};
 function nag(){const days=bk.last?Math.floor((Date.now()-bk.last)/864e5):null,show=cards.length&&bk.dirty!==false&&!(bk.later>Date.now())&&(days===null||days>=7);
-  $('nag').hidden=!show;$('nagText').textContent=days===null?'Your cards are only on this phone. Save a backup so a lost phone does not lose them.':`Your last backup is ${days} days old, and your cards have changed since then.`}
+  $('nag').hidden=!show||!$('moved').hidden;$('nagText').textContent=days===null?'Your cards are only on this phone. Save a backup so a lost phone does not lose them.':`Your last backup is ${days} days old, and your cards have changed since then.`}
 function restoreCards(list,made){const now=read(),m=new Map(now.map(c=>[c.id,c]));let n=0;
   for(const x of list.map(clean)){if(x&&!(m.get(x.id)?.updated>=x.updated)){m.set(x.id,x);n++}}
   if(!n)return toast('Your wallet already has everything in that backup.');
-  if(write([...m.values()])){if(!now.length&&made){setBk({last:made,dirty:false});draw()}toast(`${n} ${n===1?'card':'cards'} restored.`,()=>write(now))}}
+  if(write([...m.values()])){if(!now.length&&made){setBk({last:made,dirty:false});draw()}toast(`${n} ${n===1?'card':'cards'} restored. You now have ${m.size} in all.`,()=>write(now))}}
 $('restore').onclick=()=>$('backFile').click();
 $('backFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;let j;
   try{j=JSON.parse(await f.text());if(j.app!=='giftwallet'||!(j.v===1?Array.isArray(j.cards):j.v===2&&[j.salt,j.iv,j.data].every(x=>typeof x==='string')&&j.iter>=1e5&&j.iter<=5e6))throw 0}catch{return toast('That is not a backup from this app.')}
@@ -276,7 +287,38 @@ $('backFile').onchange=async e=>{const f=e.target.files[0];e.target.value='';if(
   if(bk.key&&bk.salt===j.salt)try{const d=await unseal(j,bk.key);return restoreCards(d.cards,d.made)}catch{}
   askPass('open',async p=>{const key=await derive(p,j.salt,j.iter);let d;try{d=await unseal(j,key)}catch{return'That password does not open this backup.'}
     if(!bk.key)setBk({key,salt:j.salt,iter:j.iter});$('passDlg').close();restoreCards(d.cards,d.made);return''})};
-$('menuBtn').onclick=()=>{$('newpass').hidden=!bk.key;$('lastBackup').textContent=bk.last?`Last backup: ${nice(new Date(bk.last))}.${bk.dirty?' Your cards have changed since then.':''}`:'You have not made a backup yet.';$('menuDlg').showModal()};
+$('menuBtn').onclick=()=>{$('newpass').hidden=!bk.key;$('lockOff').hidden=!vault;$('lockSet').textContent=vault?'Change my passcode':'Set a passcode';$('lastBackup').textContent=bk.last?`Last backup: ${nice(new Date(bk.last))}.${bk.dirty?' Your cards have changed since then.':''}`:'You have not made a backup yet.';$('menuDlg').showModal()};
+
+/* Passcode: set, change, turn off, unlock */
+async function makeVault(pass){const raw=crypto.getRandomValues(new Uint8Array(32)),salt=b64(crypto.getRandomValues(new Uint8Array(16))),iv=crypto.getRandomValues(new Uint8Array(12)),kek=await derive(pass,salt,ITER);
+  const wrap=b64(await crypto.subtle.encrypt({name:'AES-GCM',iv},await aes(kek,'encrypt'),raw));return{dk:await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']),head:{salt,iter:ITER,wiv:b64(iv),wrap}}}
+async function openVault(j,pass){const raw=await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(j.wiv)},await aes(await derive(pass,j.salt,j.iter),'decrypt'),un64(j.wrap)),dk=await crypto.subtle.importKey('raw',raw,'AES-GCM',false,['encrypt','decrypt']);
+  const d=JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:un64(j.iv)},dk,un64(j.data))));
+  return{vault:{dk,head:{salt:j.salt,iter:j.iter,wiv:j.wiv,wrap:j.wrap}},cards:d.cards.map(clean).filter(Boolean),bkey:d.bkey}}
+const stored=()=>[KEY,PREV].map(k=>{try{return isV2(localStorage.getItem(k))}catch{return null}});
+/* True when the passcode opens what is stored now. */
+async function passOk(p){for(const j of stored())if(j)try{await openVault(j,p);return true}catch{}return false}
+const setLock=()=>askPass('make',async p=>{const list=read(),v=await makeVault(p);await chain;const was=vault;cards=list;good=null;vault=v;await persist();
+  if(!good){vault=was;return'The passcode could not be saved. Nothing was changed.'}
+  setBk({});try{localStorage.removeItem(KEY+'.damaged')}catch{}draw();$('menuDlg').close();toast('Passcode set. The app asks for it each time it opens.');return''},
+  'Choose a passcode','Use at least 6 characters. Six digits stop someone who picks up your phone. A longer phrase is stronger. Nobody can reset it, so keep your backup and its password.',6);
+const wrong='That passcode is not right.';
+$('lockSet').onclick=()=>{if(vault)return askPass('open',async p=>{if(!await passOk(p))return wrong;$('passDlg').close();setTimeout(setLock,50);return''},'Enter your current passcode','Then you can choose a new one.',6);
+  if(cards.length&&(!bk.last||bk.dirty))return toast('Back up your wallet first. If you forget the passcode, the backup is the only way back.');setLock()};
+$('lockOff').onclick=()=>askPass('open',async p=>{if(!await passOk(p))return wrong;await chain;const v=vault;vault=null;try{store(JSON.stringify({v:1,cards}))}catch{vault=v;return'The change could not be saved.'}setBk({});$('menuDlg').close();toast('Passcode turned off.');return''},'Enter your passcode','Your cards will be stored without a passcode.',6);
+function lockScreen(){sealed=true;cards=[];draw();$('lockWipe').hidden=true;err('lockErr');$('k-pass').value='';$('lockDlg').showModal();$('k-pass').focus()}
+$('lockDlg').addEventListener('cancel',e=>e.preventDefault());
+$('lockDlg').addEventListener('close',()=>{if(sealed)$('lockDlg').showModal()});
+$('lockForm').onsubmit=async e=>{e.preventDefault();if($('lockGo').disabled)return;const p=$('k-pass').value;if(!p)return err('lockErr','Enter your passcode.');
+  err('lockErr');$('lockGo').disabled=true;$('lockGo').textContent='Unlocking…';
+  try{const[a,b]=stored();let d=null,fix=false;for(const j of[a,b])if(j&&!d)try{d=await openVault(j,p);fix=j!==a}catch{}
+    if(!d)return err('lockErr',wrong);
+    vault=d.vault;cards=good=d.cards;if(d.bkey)bk.key=d.bkey;sealed=false;$('k-pass').value='';$('lockDlg').close();draw();if(fix)persist()}
+  finally{$('lockGo').disabled=false;$('lockGo').textContent='Unlock'}};
+$('lockForgot').onclick=()=>{$('lockWipe').hidden=!$('lockWipe').hidden;$('wipeGo').textContent='Erase this wallet'};
+$('wipeGo').onclick=()=>{if($('wipeGo').textContent==='Erase this wallet'){$('wipeGo').textContent='Tap again to erase it';return}for(const k of[KEY,PREV,KEY+'.damaged',BK])localStorage.removeItem(k);location.reload()};
+/* Lock again after 5 minutes away. Reloading also clears the cards from memory. */
+let leftAt=0;document.addEventListener('visibilitychange',()=>{if(document.hidden)leftAt=Date.now();else if(vault&&leftAt&&Date.now()-leftAt>3e5)chain.then(()=>location.reload())});
 
 /* QR codes */
 const TAG='GIFTWALLET1:';
@@ -289,15 +331,18 @@ function giveCard(c){const pack=note=>TAG+JSON.stringify([c.name,c.cat,est(c),c.
   let d=pack(c.note);if(d.length>700)d=pack('');if(d.length>1100)return toast('This card holds too much data for one QR code.');giving=c.id;
   showQr('Give '+c.name,'On the other phone, open this app, tap Add card, then Use camera, and take a photo of this code. Treat the code like cash: it includes the card number and PIN.',d,false)}
 $('qrDel').onclick=()=>{const c=get(giving);if(c&&del(c)){$('qrDlg').close();$('viewDlg').close();toast(`${c.name} deleted.`,()=>put(c))}};
-const appUrl=()=>location.href.split(/[?#]/)[0];
+const appUrl=()=>location.host==='clique0j.github.io'?'https://giftcardwallet.github.io/':location.href.split(/[?#]/)[0];
 $('share').onclick=()=>showQr('Share this app','Your friend points the iPhone camera at this code, opens the link in Safari, and adds the app to the Home Screen. They start with an empty wallet. Your cards are not shared.',appUrl(),true);
 $('qrLink').onclick=async()=>{if(navigator.share){try{await navigator.share({title:'Gift Card Wallet',url:appUrl()});return}catch(e){if(e.name==='AbortError')return}}toast(await copy(appUrl())?'Link copied.':'Copy the address from your browser to share it.')};
 
+/* The first address is shared with other apps, so the wallet moved to its own. Old copies point there. */
+const HOME='https://giftcardwallet.github.io/',OLD=location.host==='clique0j.github.io'||/[?&]old\b/.test(location.search);
+if(OLD){$('moved').hidden=false;$('movedGo').href=HOME;$('movedBack').onclick=backup;$('movedCopy').onclick=async()=>toast(await copy(HOME)?'Address copied.':HOME)}
 /* Install */
 const alone=matchMedia('(display-mode:standalone)').matches||navigator.standalone,ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
 const no=()=>{try{return localStorage.getItem('giftwallet.noinstall')}catch{return 1}};let ask;
-if(!alone&&!window.claude&&!no()&&ios){$('installText').textContent='Install this before you add cards. Tap the Share button (it may be under the ••• button), then Add to Home Screen. Then open the app from its icon. Safari can erase cards kept in a browser tab.';$('install').hidden=false}
-addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;if(no())return;$('installText').textContent='Install the wallet to open it from its own icon, even with no signal.';$('installBtn').hidden=false;$('install').hidden=false});
+if(!OLD&&!alone&&!window.claude&&!no()&&ios){$('installText').textContent='Install this before you add cards. Tap the Share button (it may be under the ••• button), then Add to Home Screen. Then open the app from its icon. Safari can erase cards kept in a browser tab.';$('install').hidden=false}
+addEventListener('beforeinstallprompt',e=>{e.preventDefault();ask=e;if(OLD||no())return;$('installText').textContent='Install the wallet to open it from its own icon, even with no signal.';$('installBtn').hidden=false;$('install').hidden=false});
 $('installBtn').onclick=async()=>{ask?.prompt();await ask?.userChoice;$('install').hidden=true};
 $('installNo').onclick=()=>{$('install').hidden=true;try{localStorage.setItem('giftwallet.noinstall','1')}catch{}};
 if('serviceWorker'in navigator&&!window.claude&&/^https?:$/.test(location.protocol)){
@@ -307,6 +352,6 @@ if('serviceWorker'in navigator&&!window.claude&&/^https?:$/.test(location.protoc
   for(const d of document.querySelectorAll('dialog'))d.addEventListener('close',()=>setTimeout(swap,9000));
   navigator.serviceWorker.register('sw.js',{updateViaCache:'none'}).then(r=>document.addEventListener('visibilitychange',()=>{if(!document.hidden)r.update().catch(()=>{})})).catch(()=>{})}
 if(window.claude)$('share').hidden=true;
-cards=read();draw();
+if(stored().some(Boolean))lockScreen();else{cards=read();draw()}
 if(rescued)toast(rescued==='prev'?'The saved data was damaged. Your wallet was recovered from its second copy.':'The saved data was damaged. Tap Menu, then Restore from a backup.');
 }
