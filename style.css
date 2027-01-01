@@ -105,3 +105,10 @@ dialog #toast{inset:calc(14px + env(safe-area-inset-top,0px)) 16px auto}
 #lockForm input{background:var(--field);color:var(--ink)}#lockForm .row{justify-content:center}#lockForm .go{background:var(--hink);color:var(--head)}#lockForm button{border-color:color-mix(in srgb,var(--hink) 50%,transparent)}
 #lockForm .err{background:#fff;color:#b3001b;border-radius:8px;padding:4px 10px}#lockWipe{margin-top:22px}
 .note h2{font-size:22px;margin-bottom:8px}.note ol{margin:0 0 10px;padding-left:20px}.note .btn{margin:0 8px 6px 0}
+
+/* iPhone sheets: reach the bottom of the screen, and keep text out of the rounded top while scrolling. */
+@media(display-mode:standalone){html{min-height:calc(100% + env(safe-area-inset-top,0px))}}
+@media(max-width:600px){
+dialog:not(#lockDlg){padding-top:0;box-shadow:0 90px 0 0 var(--bg)}
+dialog:not(#lockDlg)::before{position:sticky;top:0;left:auto;display:block;width:auto;height:28px;margin:0 -18px;border-radius:24px 24px 0 0;z-index:2;background:linear-gradient(var(--line),var(--line)) center 10px/38px 5px no-repeat,var(--bg)}
+}

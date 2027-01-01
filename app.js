@@ -145,7 +145,7 @@ $('looks').onchange=e=>looks.set(e.target.value);
 const setCol=c=>{for(const r of document.getElementsByName('col'))r.checked=r.value===c};
 let draftId='',saved=false;
 const FIELDS=['f-name','f-bal','f-exp','f-cat','f-newcat','f-num','f-pin','f-url','f-fee','f-ff','f-note'];
-function openCard(c){editing=c?c.id:null;draftId=newId();saved=false;scanned=c?.code||null;job++;$('cardForm').reset();
+function openCard(c){editing=c?c.id:null;draftId=newId();saved=false;autoBal=null;scanned=c?.code||null;job++;$('cardForm').reset();
   $('cardTitle').textContent=c?'Edit card':'Add a card';$('cardDel').hidden=!c;
   const cats=[...new Set([...CATS,...cards.map(x=>x.cat)])];
   $('f-cat').innerHTML=cats.map(x=>`<option>${esc(x)}</option>`).join('')+'<option value="+new">New category…</option>';
@@ -197,9 +197,22 @@ function parse(text){const t=text.replace(/[|]/g,' '),out={};
   if(nums[0])out.number=nums[0];
   let m=t.match(/\b(?:pin|access\s*(?:code|number)|security\s*code)\b[^\d\n]{0,12}\n?\s*(\d{3,8})\b/i);if(m)out.pin=m[1];
   const feeRe=/\$\s?(\d{1,2}(?:\.\d{2})?)\s*(?:usd\s*)?(?:(?:monthly|per month|a month|\/\s?mo\w*|each month)|(?:service|maintenance|inactivity|dormancy)\s+(?:fee|charge))|(?:fee|charge)s?\s+of\s+\$\s?(\d{1,2}(?:\.\d{2})?)/i,fm=t.match(feeRe);if(fm)out.fee=(+(fm[1]||fm[2])).toFixed(2);
-  m=t.replace(feeRe,' ').match(/\$\s?(\d{1,4}(?:\.\d{2})?)\b/);if(m)out.balance=(+m[1]).toFixed(2);
-  m=t.match(/\b(?:https?:\/\/)?((?:[a-z0-9\-]+\.)+(?:com|net|org|co|us|ca))(\/[\w\-\/.]*)?/i);if(m)out.url=(m[1]+(m[2]||'')).replace(/[.]+$/,'').toLowerCase();
+    /* Photos often add a space after a dot, which would cut the address short. */
+  m=t.replace(/([a-z0-9\-]\.)[ \t]+(?=(?:[a-z0-9\-]+\.)*(?:com|net|org|co|us|ca)\b)/gi,'$1').match(/\b(?:https?:\/\/)?((?:[a-z0-9\-]+\.)+(?:com|net|org|co|us|ca))(\/[\w\-\/.]*)?/i);if(m)out.url=(m[1]+(m[2]||'')).replace(/[.]+$/,'').toLowerCase();
   return out}
+/* The balance is often printed large and alone, so it is read in "scattered text" mode.
+   The tallest dollar amount wins. Fees and limits are skipped. If two different amounts are about as tall, such as "$25 to $500", it stays empty. */
+function amount(data,width,fee){const w=data.words||[],all=[];w.forEach((x,i)=>{let t=x.text,c=x.confidence,after=i+1;if(t==='$'&&w[i+1]){t+=w[i+1].text;c=Math.min(c,w[i+1].confidence);after++}
+    const m=/^\$(\d{1,4}(?:\.\d{2})?)[.,]?$/.exec(t);if(!m||c<65||!+m[1])return;const v=(+m[1]).toFixed(2),h=x.bbox.y1-x.bbox.y0;
+    const near=w.filter(y=>y!==x&&Math.abs(y.bbox.y0+y.bbox.y1-x.bbox.y0-x.bbox.y1)<h*2).map(y=>y.text).join(' ')+' '+w.slice(Math.max(0,i-4),after+4).map(y=>y.text).join(' ');
+    if(/fee|charge|month|minimum|maximum|up to/i.test(near)&&h<width*.05||v===fee&&h<width*.05)return;all.push({v,h:h/width})});
+  all.sort((a,b)=>b.h-a.h);const top=all[0];return top&&!all.some(x=>x.v!==top.v&&x.h>top.h*.75)?top:null}
+/* Large print reads best in a small picture, so that is tried first. */
+async function readAmount(w,cv,fee){await w.setParameters({tessedit_pageseg_mode:'11'});
+  for(const k of[.4,1]){let c=cv;if(k<1){c=document.createElement('canvas');c.width=cv.width*k;c.height=cv.height*k;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(cv,0,0,c.width,c.height)}
+    const a=amount((await w.recognize(c)).data,c.width,fee);if(c!==cv)c.width=0;if(a)return a}
+  return null}
+let autoBal=null;
 async function scan(file){const my=++job;busy(true);const say=m=>{if(my===job)$('scanMsg').textContent=m};say('Reading the photo…');
   try{
     const bmp=await createImageBitmap(file,{imageOrientation:'from-image'}).catch(()=>{throw new Error('image')});
@@ -215,7 +228,9 @@ async function scan(file){const my=++job;busy(true);const say=m=>{if(my===job)$(
       if(![...$('f-cat').options].some(o=>o.value===gift.cat))$('f-cat').add(new Option(gift.cat,gift.cat),0);$('f-cat').value=gift.cat;$('newCatRow').hidden=true;scanned=gift.code;
       return say(`${gift.name} received. Tap Save card to keep it.`)}
     say(code?'Barcode found. Reading the text…':'Reading the text. The first photo takes longer…');
-    try{const w=await ocr(),r=await w.recognize(cv);got=parse(r.data.text)}catch(e){fail++;console.warn(e)}
+    try{const w=await ocr();await w.setParameters({tessedit_pageseg_mode:'6'});got=parse((await w.recognize(cv)).data.text);if(my===job){
+      /* A later photo may correct a balance that an earlier photo filled in, but never one that was typed. */
+      const box=$('f-bal'),mine=autoBal&&box.value===autoBal.v;if(!box.value||mine){const a=await readAmount(w,cv,got.fee||(cents($('f-fee').value)>0?(cents($('f-fee').value)/100).toFixed(2):''));if(a&&my===job&&(!box.value||(box.value===autoBal?.v&&a.h>autoBal.h))){if(a.v!==box.value)box.value='';got.balance=a.v;autoBal=a}}}}catch(e){fail++;console.warn(e)}
     cv.width=0;if(my!==job)return;
     if(fail===2)throw new Error('engine');
     const found=[],fill=(id,v,n)=>{if(v&&!$(id).value){$(id).value=v;if($(id).closest('#more'))$('more').open=true;found.push(n)}};
