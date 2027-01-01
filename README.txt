@@ -25,6 +25,10 @@ Menu > Set a passcode encrypts both saved copies and the backup key on the phone
 A forgotten passcode cannot be reset. Erase the wallet and restore a backup.
 Without a passcode, any script on the same web address can read the cards. Give this app its own address.
 
+At the store
+Type the store's name in the box at the top to find its card. Put sister stores in a card's notes to find it by those names too.
+Open a card > Use at checkout shows a large barcode on white. Then tap I used this card and enter the amount.
+
 Cards that lose value
 Enter the monthly fee and the date fees start. The app estimates the balance, moves the card up the stack and adds alerts.
 Logging a purchase moves the fee date one year ahead, which follows US rules.

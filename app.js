@@ -26,6 +26,8 @@ const cents=v=>{v=v.trim().replace(/[$,\s]/g,'');return /^(\d{1,7}\.?\d{0,2}|\.\
 const COL=['#c2185b','#1f5fbf','#0e7a5f','#b3450b','#6a35a8','#0b7285','#a3232b','#3d3d46'];
 const autoCol=n=>COL[[...n.toLowerCase()].reduce((a,c)=>(a*31+c.charCodeAt(0))>>>0,7)%COL.length];
 const CATS=['Food and drink','Groceries','Shopping','Gas and travel','Entertainment','Home','Beauty','Other'];
+const ART={ribbon:'Ribbon',dots:'Dots',stripes:'Stripes',waves:'Waves',confetti:'Confetti',check:'Checks',plain:'Plain'};
+const HOME='https://giftcardwallet.github.io/',OLD=location.host==='clique0j.github.io'||/[?&]old\b/.test(location.search);
 const KEY='giftwallet.v1';
 let cards=[],filter='All',editing=null,viewing=null,scanned=null,returning=null;
 
@@ -34,7 +36,7 @@ const str=(v,n)=>typeof v==='string'?v.slice(0,n):'';
 const httpsUrl=v=>{v=String(v||'').trim();if(!v)return'';if(!/^[a-z]+:/i.test(v))v='https://'+v;try{const u=new URL(v);return u.protocol==='https:'&&u.hostname.includes('.')?u.href:''}catch{return''}};
 function clean(c){if(!c||typeof c!=='object'||!str(c.name,60)||!Number.isFinite(c.balance)||c.balance<0)return null;
   return{id:str(c.id,40)||newId(),name:str(c.name,60),cat:str(c.cat,24)||'Other',balance:Math.round(c.balance),expires:validDay(c.expires)?c.expires:'',number:str(c.number,60),pin:str(c.pin,12),url:httpsUrl(str(c.url,300)),note:str(c.note,300),fee:Number.isFinite(c.fee)&&c.fee>0?Math.round(c.fee):0,feeFrom:validDay(c.feeFrom)?c.feeFrom:'',asOf:Number.isFinite(c.asOf)?c.asOf:Number.isFinite(c.updated)?c.updated:0,
-  color:COL.includes(c.color)?c.color:autoCol(c.name),
+  art:Object.hasOwn(ART,c.art)?c.art:'ribbon',color:COL.includes(c.color)?c.color:autoCol(c.name),
   code:c.code&&str(c.code.text,2000)?{text:str(c.code.text,2000),format:str(c.code.format,30)}:null,
   log:Array.isArray(c.log)?c.log.filter(l=>l&&Number.isFinite(l.amt)&&Number.isFinite(l.at)).map(l=>({amt:l.amt,at:l.at,kind:l.kind==='set'?'set':'spent',from:Number.isFinite(l.from)?l.from:0,ff:validDay(l.ff)?l.ff:'',as:Number.isFinite(l.as)?l.as:0})):[],updated:Number.isFinite(c.updated)?c.updated:0}}
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
@@ -79,49 +81,96 @@ function draw(){
   $('total').textContent=usd(act.reduce((s,c)=>s+est(c),0));
   const why=c=>{const f=feeState(c);return f.next&&f.est>0&&daysTo(f.next)<=left(c)?(f.charging?'next fee ':'fees start ')+nice(f.next):left(c)===0?'expires today':left(c)===1?'expires tomorrow':'expires '+nice(c.expires)};
   $('next').textContent=!n?'':soon(n)===Infinity?(act.some(c=>est(c)<=0)?'Check the balance of cards marked May be empty.':'None of these cards expires.'):`Use ${n.name} first: ${usd(est(n))}, ${why(n)}.`;
+  const used=cards.reduce((t,c)=>t+c.log.reduce((u,l)=>u+(l.kind==='spent'?l.amt:0),0),0);$('stat').hidden=!used;$('stat').textContent=`You have used ${usd(used)} so far. Nice!`;
   const cats=[...new Set(act.map(c=>c.cat))].sort(),old=cards.some(c=>!live(c));
   const all=['All',...cats,...(old?['Used or expired']:[])];if(!all.includes(filter))filter='All';
   $('chips').hidden=all.length<3;
   $('chips').innerHTML=all.map(t=>`<button data-t="${esc(t)}" aria-pressed="${t===filter}">${esc(t)}</button>`).join('');
-  const q=$('q').value.trim().toLowerCase();$('q').hidden=cards.length<4&&!q;
-  const show=(filter==='Used or expired'?cards.filter(c=>!live(c)).sort((a,b)=>b.updated-a.updated):act.filter(c=>filter==='All'||c.cat===filter)).filter(c=>!q||[c.name,c.cat,c.note].join(' ').toLowerCase().includes(q));
+  const q=$('q').value.trim();$('find').hidden=!cards.length&&!q;
+  const hits=q?findCards(q):null,show=hits||(filter==='Used or expired'?cards.filter(c=>!live(c)).sort((a,b)=>b.updated-a.updated):act.filter(c=>filter==='All'||c.cat===filter));
   $('list').innerHTML=!readable?'<div class="empty"><h2>Your cards could not be read</h2><p>Nothing was changed. If this browser is in private mode, open the app in a normal window.</p></div>':
-    show.map(c=>`<button class="pass ${live(c)?'':'off'}" data-id="${esc(c.id)}" style="background:${c.color}"><span class="a"><span class="n">${esc(c.name)}</span><span class="m">${feeState(c).n&&live(c)?"about ":""}${usd(live(c)?est(c):c.balance)}</span></span><span class="b"><span>${esc(c.cat)}</span>${tag(c)}</span><span class="z">${c.number?'Ends in '+esc(c.number.replace(/\s/g,'').slice(-4)):esc(c.note)}</span></button>`).join('')
-    ||`<div class="empty">${q?'<h2>No match</h2><p>Try another store, category or note.</p>':'<h2>Your wallet is empty</h2><p>Add a card by typing it in or by taking a photo of it. The card that expires first goes on top.</p>'}</div>`;
+    show.map(c=>`<button class="pass art-${c.art} ${live(c)?'':'off'}" data-id="${esc(c.id)}" style="background:${c.color}"><span class="a"><span class="n">${esc(c.name)}</span><span class="m">${feeState(c).n&&live(c)?"about ":""}${usd(live(c)?est(c):c.balance)}</span></span><span class="b"><span>${esc(c.cat)}</span>${tag(c)}</span><span class="z">${c.number?'Ends in '+esc(c.number.replace(/\s/g,'').slice(-4)):esc(c.note)}</span></button>`).join('')
+    ||`<div class="empty">${q?`<h2>No card for ${esc(q)}</h2><p>Some cards work at sister stores. If yours does, add those names to its notes, and it will show up here.</p>`:'<h2>Your wallet is empty</h2><p>Add a card by typing it in or by taking a photo of it. The card that expires first goes on top.</p>'}</div>`;
 }
 $('chips').onclick=e=>{const b=e.target.closest('[data-t]');if(b){filter=b.dataset.t;draw()}};
-$('q').oninput=draw;
+/* Finding a card at the store: ignores capitals, accents, spaces and apostrophes, and forgives small typing mistakes. */
+const plain=t=>t.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/&/g,'and').replace(/[^\p{L}\p{N}]/gu,'');
+function slips(a,b,max){let p=[...b].map((_,i)=>i+1);p.unshift(0);for(let i=1;i<=a.length;i++){const n=[i];for(let j=1;j<=b.length;j++)n[j]=Math.min(p[j]+1,n[j-1]+1,p[j-1]+(a[i-1]!==b[j-1]));if(Math.min(...n)>max)return 99;p=n}return p[b.length]}
+function findCards(q){const k=plain(q);if(!k)return[];const rank=c=>{const n=plain(c.name);if(n.startsWith(k))return 0;if(c.name.split(/[\s\-&]+/).some(w=>plain(w).startsWith(k)))return 1;if(n.includes(k))return 2;if(plain(c.note).includes(k)||plain(c.cat).startsWith(k))return 3;
+    if(k.length>3){const m=k.length>6?2:1;for(const w of[n,...c.name.split(/[\s\-&]+/).map(plain)])for(const d of[0,-1,1])if(w.length>2&&slips(k,w.slice(0,k.length+d),m)<=m)return 4}return 9};
+  const L=cards.map(c=>[c,rank(c)+(live(c)?0:20)]).filter(x=>x[1]%20<9),best=L.some(x=>x[1]%20<4);return L.filter(x=>!best||x[1]%20<4).sort((a,b)=>a[1]-b[1]||order(a[0],b[0])).map(x=>x[0])}
+const finding=()=>{const on=!!$('q').value||document.activeElement===$('q');document.body.classList.toggle('finding',on);$('qx').hidden=!on};
+$('q').oninput=()=>{finding();draw()};$('q').onfocus=()=>{finding();scrollTo(0,0)};$('q').onblur=()=>setTimeout(finding,120);
+$('q').onkeydown=e=>{if(e.key!=='Enter')return;e.preventDefault();const b=document.querySelector('.pass');$('q').blur();if($('q').value.trim()&&b)openView(b.dataset.id)};
+$('qx').onclick=()=>{$('q').value='';$('q').blur();document.body.classList.remove('finding');$('qx').hidden=true;draw()};
 $('list').onclick=e=>{const b=e.target.closest('[data-id]');if(b)openView(b.dataset.id)};
 
 /* Messages close by themselves, on a tap, or when the app comes back after the time is up. */
-let tt,until=0;function toast(m,undo){const t=$('toast'),b=t.lastElementChild,top=[...document.querySelectorAll('dialog[open]')].pop();(top||document.body).append(t);
-  t.firstElementChild.textContent=m;b.hidden=!undo;b.onclick=()=>{hideToast();undo&&undo()};t.hidden=false;clearTimeout(tt);const ms=undo?8000:4000;until=Date.now()+ms;tt=setTimeout(hideToast,ms)}
-const hideToast=()=>{clearTimeout(tt);$('toast').hidden=true;document.body.append($('toast'))};
+let tt,until=0;function toast(m,undo,label='Undo'){const t=$('toast'),b=t.lastElementChild,top=[...document.querySelectorAll('dialog[open]')].pop();(top||document.body).append(t);
+  t.firstElementChild.textContent=m;b.hidden=!undo;b.textContent=label;t.hidden=false;try{t.showPopover()}catch{}b.onclick=()=>{hideToast();undo&&undo()};t.hidden=false;clearTimeout(tt);const ms=undo?8000:4000;until=Date.now()+ms;tt=setTimeout(hideToast,ms)}
+const hideToast=()=>{clearTimeout(tt);try{$('toast').hidePopover()}catch{}$('toast').hidden=true;document.body.append($('toast'))};
 $('toast').addEventListener('click',e=>{if(!e.target.closest('button'))hideToast()});
 for(const ev of['visibilitychange','pageshow'])addEventListener(ev,()=>{if(!$('toast').hidden&&Date.now()>=until)hideToast()});
 for(const d of document.querySelectorAll('dialog'))d.addEventListener('close',()=>{if(d.contains($('toast')))document.body.append($('toast'))});
 const err=(i,m)=>{$(i).textContent=m||'';$(i).hidden=!m};
 document.addEventListener('click',e=>{if(e.target.closest('[data-close]'))e.target.closest('dialog').close()});
 
+/* Panels: focus goes to the panel itself, never to its first button. Swipe down or tap outside to close. */
+for(const d of document.querySelectorAll('dialog')){d.tabIndex=-1;const show=d.showModal;d.showModal=()=>{d.style.transform='';show.call(d);d.focus({preventScroll:true})};
+  if(d.id==='lockDlg')continue;
+  d.addEventListener('click',e=>{if(e.target!==d||!e.clientX&&!e.clientY)return;const b=d.getBoundingClientRect();if(e.clientY<b.top||e.clientY>b.bottom||e.clientX<b.left||e.clientX>b.right)d.close()});
+  let y0=0,x0=0,t0=0,dy=0,on=null;
+  d.addEventListener('touchstart',e=>{on=null;if(e.touches.length>1||innerWidth>600||d.scrollTop>0&&e.touches[0].clientY-d.getBoundingClientRect().top>34||e.target.closest('input,textarea,select'))return;y0=e.touches[0].clientY;x0=e.touches[0].clientX;t0=Date.now();dy=0;on=false},{passive:true});
+  d.addEventListener('touchmove',e=>{if(on===null)return;const y=e.touches[0].clientY-y0,x=Math.abs(e.touches[0].clientX-x0);if(!on){if(y<-4||x>10&&x>y){on=null;return}if(y<8)return;on=true;d.style.animation='none';d.style.transition='none'}if(e.cancelable)e.preventDefault();dy=Math.max(0,y);d.style.transform=`translateY(${dy}px)`},{passive:false});
+  const end=ev=>{if(!on){on=null;return}on=null;const fast=dy/(Date.now()-t0)>.6&&dy>40,shut=ev.type==='touchend'&&(fast||dy>Math.min(140,d.offsetHeight*.3)),calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+    d.style.transition=calm?'none':'transform .18s ease-out';d.style.transform=shut?'translateY(100%)':'';setTimeout(()=>{if(shut)d.close();d.style.transition='';d.style.transform=''},calm?0:180)};
+  d.addEventListener('touchend',end);d.addEventListener('touchcancel',end)}
+/* Ask before anything is deleted. */
+let yes=null;function ask1(title,text,done){$('askTitle').textContent=title;$('askText').textContent=text;yes=done;$('askDlg').showModal()}
+$('askYes').onclick=()=>{const f=yes;$('askDlg').close();f?.()};$('askDlg').addEventListener('close',()=>yes=null);
+const askDelete=(c,done)=>ask1(`Delete ${c.name}?`,live(c)?`It still has ${usd(est(c))} on it. Its number and PIN will be removed from this phone.`:'Its details and history will be removed from this phone.',done);
+/* A little celebration. Sound can be turned off, and the iPhone silent switch also mutes it. */
+const SND='giftwallet.sound';let sound=true;try{sound=localStorage.getItem(SND)!=='off'}catch{}
+$('sound').checked=sound;$('sound').onchange=e=>{sound=e.target.checked;try{localStorage.setItem(SND,sound?'on':'off')}catch{}if(sound)cheer('add')};
+let ac;function cheer(kind){try{navigator.vibrate?.(kind==='done'?[20,40,40]:15)}catch{}
+  if(sound)try{ac??=new(window.AudioContext||window.webkitAudioContext)();ac.resume?.();(kind==='done'?[523,659,784,1047]:kind==='sad'?[330,262]:[659,880]).forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*.1;o.type='sine';o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.12,t+.02);g.gain.exponentialRampToValueAtTime(.001,t+.25);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+.3)})}catch{}
+  if(kind!=='done'||matchMedia('(prefers-reduced-motion:reduce)').matches)return;
+  const w=document.createElement('div');w.className='party';w.setAttribute('aria-hidden','true');w.innerHTML=Array.from({length:36},(_,i)=>`<i style="left:${Math.random()*100}%;background:${COL[i%7]};animation-delay:${Math.random()*.4}s;--r:${Math.random()*720-360}deg"></i>`).join('');const top=[...document.querySelectorAll('dialog[open]')].pop()||document.body;w.popover='manual';top.append(w);try{w.showPopover()}catch{}setTimeout(()=>w.remove(),2400)}
+
 /* One card, opened */
 function openView(id){viewing=id;const c=get(id);if(!c)return;
-  $('view').innerHTML=`<div class="face" style="background:${c.color}"><h2 id="v-name">${esc(c.name)}</h2><span class="num">${usd(live(c)?est(c):c.balance)}</span>${tag(c)}${live(c)&&feeState(c).n?`<p class="est">Estimate after ${feeState(c).n} monthly ${feeState(c).n===1?"fee":"fees"}. The last confirmed balance was ${usd(c.balance)}. Check the real balance.</p>`:""}
-${c.code||c.number?`<div class="code"><div id="bar"></div>${c.number?`<p class="d">${esc(c.number)}</p>`:''}${c.pin?`<p id="pin"><button type="button" data-v="pin">Show PIN</button></p>`:''}</div>`:''}</div>
-<div class="row"><button class="go" data-v="bal">Update balance</button>${c.url?`<a class="btn" data-v="check" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">Check online</a>`:''}${c.number?'<button data-v="copy">Copy number</button>':''}<button data-v="edit">Edit</button><button data-v="give">Give to a friend</button><button data-close>Close</button></div>
+  $('view').innerHTML=`<div class="face art-${c.art}" style="background:${c.color}"><h2 id="v-name">${esc(c.name)}</h2><span class="num">${usd(live(c)?est(c):c.balance)}</span>${tag(c)}${live(c)&&feeState(c).n?`<p class="est">Estimate after ${feeState(c).n} monthly ${feeState(c).n===1?"fee":"fees"}. The last confirmed balance was ${usd(c.balance)}. Check the real balance.</p>`:""}
+${c.code||c.number?`<div class="code"><div id="bar"></div>${c.number?`<p class="d">${esc(c.number)}</p>`:''}${c.pin?`<p id="pin"><button type="button" data-v="pin" aria-expanded="false">Show PIN</button></p>`:''}</div>`:''}</div>
+${c.code||c.number?`<button class="go wide" data-v="pay">Use at checkout</button>`:""}<div class="grid"><button class="${c.code||c.number?"":"go"}" data-v="bal">Update balance</button>${c.url?`<a class="btn" data-v="check" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">Check online</a>`:''}${c.number?'<button data-v="copy">Copy number</button>':''}<button data-v="edit">Edit</button><button data-v="give">Give to a friend</button><button data-close>Close</button></div>
 <dl><dt>Category</dt><dd>${esc(c.cat)}</dd>${c.expires?`<dt>Expires</dt><dd>${nice(c.expires)}</dd>`:''}${c.fee&&c.feeFrom?`<dt>Fee</dt><dd>${usd(c.fee)} a month from ${nice(c.feeFrom)}</dd>`:''}${c.url?`<dt>Balance page</dt><dd>${esc(new URL(c.url).hostname)}</dd>`:''}${c.note?`<dt>Notes</dt><dd>${esc(c.note)}</dd>`:''}</dl>
 ${c.log.length?`<h3>History</h3><ul id="log">${c.log.map((l,i)=>`<li><span>${l.kind==='set'?`Balance set to ${usd(l.amt)}`:`Spent ${usd(l.amt)}`}, ${nice(new Date(l.at))}</span>${i===c.log.length-1?'<button data-v="undo">Undo</button>':''}</li>`).reverse().join('')}</ul>`:''}`;
   if(!$('viewDlg').open)$('viewDlg').showModal();
   if(c.code)drawCode(c)}
-async function drawCode(c){try{const z=await zx(),r=await z.writeBarcode(c.code.text,{format:c.code.format,scale:4,withQuietZones:true});
-  if(viewing!==c.id||!r.image)return;const im=new Image(),u=URL.createObjectURL(r.image);im.onload=()=>URL.revokeObjectURL(u);im.alt='Barcode for this card';im.src=u;$('bar')?.replaceChildren(im)}catch(e){console.warn('barcode',e)}}
+/* Bars are drawn in whole screen pixels, so every bar keeps its exact width and scanners can read it. */
+async function codeImage(c,width,tall){const z=await zx(),mk=async k=>{const r=await z.writeBarcode(c.code.text,{format:c.code.format,scale:k,withQuietZones:true});if(!r.image)throw new Error(r.error);const u=URL.createObjectURL(r.image),im=new Image();im.src=u;await im.decode();URL.revokeObjectURL(u);return im};
+  const dpr=window.devicePixelRatio||1,one=await mk(1),flat=one.naturalWidth>one.naturalHeight*1.15&&!/QR|Aztec|DataMatrix|PDF417|Maxi/i.test(c.code.format),k=Math.max(1,Math.min(24,Math.floor(width*dpr/one.naturalWidth),flat?99:Math.floor(innerHeight*.66*dpr/one.naturalHeight))),im=await mk(k);
+  im.alt='Barcode for this card';const w=im.naturalWidth/dpr;im.style.width=w+'px';im.style.height=flat?tall+'px':w*im.naturalHeight/im.naturalWidth+'px';im.bar=Math.min(w,width)/one.naturalWidth;if(w>width+1){im.style.width='100%';im.style.height=flat?tall+'px':'auto'}return im}
+async function drawCode(c){try{const box=$('bar'),im=await codeImage(c,Math.min(box.clientWidth,300),110);if(viewing===c.id)$('bar')?.replaceChildren(im)}catch(e){console.warn('barcode',e)}}
+/* Checkout: a large code on white. Closing with "I used this card" asks for the amount, so the balance stays right. */
+let wake=null,pinTimer;const pinButton=(box,pin,cls='')=>{const shut=()=>{box.innerHTML='<button type="button" aria-expanded="false">Show PIN</button>';box.firstChild.onclick=open},open=()=>{box.innerHTML='<span class="d"></span> <button type="button" aria-expanded="true">Hide PIN</button>';box.firstChild.textContent='PIN '+pin;box.lastChild.onclick=shut;clearTimeout(pinTimer);pinTimer=setTimeout(()=>{if(box.isConnected)shut()},6e4)};shut();return open};
+async function pay(c){$('payName').textContent=c.name;$('payBal').textContent=(feeState(c).n?'about ':'')+usd(est(c));$('payBar').replaceChildren();$('payNum').textContent=c.number;$('payPin').hidden=!c.pin;if(c.pin)pinButton($('payPin'),c.pin);
+  $('payTip').textContent=c.code?'Turn up your screen brightness. If the scanner cannot read it, ask the cashier to type in the number.':'Ask the cashier to type in the number.';$('payDlg').showModal();
+  navigator.wakeLock?.request('screen').then(w=>{if($('payDlg').open)wake=w;else w.release()}).catch(()=>{});
+  await payCode(c)}
+/* About a quarter of a millimetre per bar is the least that scanners read well. A phone shows roughly 160 CSS pixels an inch, so longer codes need the phone turned sideways. */
+async function payCode(c){if(!c.code)return;try{const box=$('payBar'),im=await codeImage(c,box.clientWidth,innerHeight<500?120:170);if(!$('payDlg').open||viewing!==c.id)return;box.replaceChildren(im);
+  const thin=im.bar*25.4/160<.24&&innerWidth<innerHeight;$('payTip').textContent=(thin?'This is a long code. Turn your phone sideways to make it bigger. ':'')+'Turn up your screen brightness. If the scanner cannot read it, ask the cashier to type in the number.'}catch(e){console.warn(e)}}
+addEventListener('resize',()=>{if($('payDlg').open){const c=get(viewing);if(c)payCode(c)}});$('payDlg').addEventListener('close',()=>{wake?.release().catch(()=>{});wake=null;$('payPin').replaceChildren()});
+$('payUsed').onclick=()=>{const c=get(viewing);$('payDlg').close();if(c)openBal(c)};
 async function copy(t){try{await navigator.clipboard.writeText(t);return true}catch{return false}}
 $('view').onclick=async e=>{const b=e.target.closest('[data-v]');if(!b)return;const c=get(viewing);if(!c)return;
   const a=b.dataset.v;
+  if(a==='pay')pay(c);
   if(a==='bal')openBal(c);
   if(a==='give')giveCard(c);
   if(a==='edit'){$('viewDlg').close();openCard(c)}
-  if(a==='pin')$('pin').textContent='PIN '+c.pin;
-  if(a==='copy')toast(await copy(c.number)?'Card number copied.':'Could not copy. Press and hold the number to copy it.');
+  if(a==='pin')pinButton($('pin'),c.pin)();
+  if(a==='copy'){const ok=await copy(c.number);b.textContent=ok?'Copied ✓':'Not copied';setTimeout(()=>b.textContent='Copy number',2000);if(!ok)toast('Press and hold the number to copy it.')}
   if(a==='check'){returning=c.id;if(c.number)copy(c.number)}
   if(a==='undo'){const l=c.log.at(-1);if(put({...c,balance:l.from,feeFrom:l.ff||c.feeFrom,asOf:l.as||c.asOf,log:c.log.slice(0,-1)}))openView(c.id)}};
 /* Back from the store's balance page: ask for the new figure. */
@@ -134,27 +183,29 @@ function setBal(kind,a){const c=get(viewing);if(!c)return;
   if(!(kind==='set'?a>=0:a>0))return err('balErr','Enter an amount in dollars, such as 12.50.');
   if(kind==='spent'&&a>est(c))return err('balErr',`Only ${feeState(c).n?'about ':''}${usd(est(c))} should be left. Choose "Balance is now" to correct it.`);
   const n={...c,balance:kind==='set'?a:est(c)-a,asOf:Date.now(),feeFrom:kind==='spent'&&c.fee&&c.feeFrom&&yearOn()>c.feeFrom?yearOn():c.feeFrom,log:[...c.log,{amt:a,at:Date.now(),kind,from:c.balance,ff:c.feeFrom,as:c.asOf}]};
-  if(put(n)){$('balDlg').close();if($('viewDlg').open)openView(c.id);toast(n.balance?`${usd(n.balance)} left on ${c.name}.`:`${c.name} is used up.`)}}
+  if(put(n)){$('balDlg').close();if($('viewDlg').open)openView(c.id);const done=!n.balance;cheer(done?'done':'add');toast(done?`🎉 You used all of ${c.name}. Nothing wasted!`:kind==='spent'?`👍 ${usd(n.balance)} left on ${c.name}.`:`${c.name} now has ${usd(n.balance)}.`,()=>{put(c);if($('viewDlg').open)openView(c.id)})}}
 $('balForm').onsubmit=e=>{e.preventDefault();setBal($('m-set').checked?'set':'spent',cents($('b-amt').value))};
 $('usedUp').onclick=()=>{const c=get(viewing);if(c)est(c)>0?setBal('spent',est(c)):setBal('set',0)};
 
 /* Add and edit */
 $('swatches').innerHTML=COL.map((c,i)=>`<label><input type="radio" name="col" value="${c}" aria-label="Color ${i+1}"><span style="background:${c}"></span></label>`).join('');
+$('arts').innerHTML=Object.entries(ART).map(([k,n])=>`<label><input type="radio" name="art" value="${k}"><span class="art-${k}"></span>${n}</label>`).join('');
+const picked=n=>[...document.getElementsByName(n)].find(x=>x.checked)?.value;
 $('looks').innerHTML=Object.entries(looks.list).map(([k,[n,c]])=>`<label><input type="radio" name="look" value="${k}" ${k===looks.get()?'checked':''}><span style="background:${c}"></span>${n}</label>`).join('');
 $('looks').onchange=e=>looks.set(e.target.value);
 const setCol=c=>{for(const r of document.getElementsByName('col'))r.checked=r.value===c};
-let draftId='',saved=false;
+let draftId='',saved=false,first='';const formNow=()=>JSON.stringify([...FIELDS.map(i=>$(i).value),picked('col')||'',picked('art')]);
 const FIELDS=['f-name','f-bal','f-exp','f-cat','f-newcat','f-num','f-pin','f-url','f-fee','f-ff','f-note'];
 function openCard(c){editing=c?c.id:null;draftId=newId();saved=false;autoBal=null;scanned=c?.code||null;guessed='';job++;$('cardForm').reset();
   $('cardTitle').textContent=c?'Edit card':'Add a card';$('cardDel').hidden=!c;
   const cats=[...new Set([...CATS,...cards.map(x=>x.cat)])];
   $('f-cat').innerHTML=cats.map(x=>`<option>${esc(x)}</option>`).join('')+'<option value="+new">New category…</option>';
   $('f-cat').value=c?.cat||'Shopping';$('newCatRow').hidden=true;
-  $('f-name').value=c?.name||'';$('f-bal').value=c?(c.balance/100).toFixed(2):'';$('f-exp').value=c?.expires||'';$('f-num').value=c?.number||'';$('f-pin').value=c?.pin||'';$('f-url').value=c?.url||'';$('f-note').value=c?.note||'';$('f-fee').value=c?.fee?(c.fee/100).toFixed(2):'';$('f-ff').value=c?.feeFrom||'';setCol(c?.color);
+  $('f-name').value=c?.name||'';$('f-bal').value=c?(c.balance/100).toFixed(2):'';$('f-exp').value=c?.expires||'';$('f-num').value=c?.number||'';$('f-pin').value=c?.pin||'';$('f-url').value=c?.url||'';$('f-note').value=c?.note||'';$('f-fee').value=c?.fee?(c.fee/100).toFixed(2):'';$('f-ff').value=c?.feeFrom||'';setCol(c?.color);for(const x of document.getElementsByName('art'))x.checked=x.value===(c?.art||'ribbon');first=formNow();
   $('scanMsg').textContent='Take a photo of the back for the barcode and number, then one of the front for the store and amount.';busy(false);err('cardErr');$('more').open=!!c;$('cardDlg').showModal();$('cardDlg').scrollTop=0}
-/* A new card closed by accident can be brought back. */
-$('cardDlg').addEventListener('close',()=>{job++;if(saved||editing||!($('f-name').value.trim()||$('f-num').value))return;const v=FIELDS.map(i=>$(i).value),code=scanned;
-  toast('Card not saved.',()=>{openCard();FIELDS.forEach((i,k)=>$(i).value=v[k]);$('newCatRow').hidden=$('f-cat').value!=='+new';scanned=code;$('more').open=!!$('f-num').value})});
+/* A form closed by accident can be brought back. */
+$('cardDlg').addEventListener('close',()=>{job++;if(saved||formNow()===first)return;const v=JSON.parse(formNow()),code=scanned,id=editing;
+  toast(id?'Changes not saved.':'Card not saved.',()=>{const c=id&&get(id);openCard(c||undefined);FIELDS.forEach((i,k)=>$(i).value=v[k]);setCol(v[FIELDS.length]);for(const x of document.getElementsByName('art'))x.checked=x.value===v[FIELDS.length+1];$('newCatRow').hidden=$('f-cat').value!=='+new';scanned=code;$('more').open=!!(id||$('f-num').value)},'Bring back')});
 $('add').onclick=()=>openCard();
 const feeDefault=()=>{if(cents($('f-fee').value)>0&&!$('f-ff').value)$('f-ff').value=yearOn()};$('f-fee').onchange=feeDefault;
 $('f-cat').onchange=()=>{const n=$('f-cat').value==='+new';$('newCatRow').hidden=!n;if(n)$('f-newcat').focus()};
@@ -168,9 +219,9 @@ $('cardForm').onsubmit=e=>{e.preventDefault();if(saved)return;
   if(!cat)return err('cardErr','Enter a name for the new category.');
   if($('f-url').value.trim()&&!url)return err('cardErr','Enter the balance page as a web address, such as store.com/balance.');
   const col=[...document.getElementsByName('col')].find(r=>r.checked)?.value||autoCol(name);
-  const c=clean({...(old||{}),id:old?.id||draftId,name,cat,balance:bal,expires:$('f-exp').value,number:$('f-num').value.trim(),pin:$('f-pin').value.trim(),url,fee,feeFrom:fee?$('f-ff').value:'',asOf:old&&old.balance===bal?old.asOf:Date.now(),note:$('f-note').value.trim(),color:col,code:scanned});
-  if(put(c)){saved=true;$('cardDlg').close();toast(old?`${name} updated.`:live(c)?`${name} added.`:`${name} saved under Used or expired.`,old?()=>put(old):null)}};
-$('cardDel').onclick=()=>{const c=get(editing);if(c&&del(c)){saved=true;$('cardDlg').close();toast(`${c.name} deleted.`,()=>put(c))}};
+  const c=clean({...(old||{}),id:old?.id||draftId,name,cat,balance:bal,expires:$('f-exp').value,number:$('f-num').value.trim(),pin:$('f-pin').value.trim(),url,fee,feeFrom:fee?$('f-ff').value:'',asOf:old&&old.balance===bal?old.asOf:Date.now(),note:$('f-note').value.trim(),color:col,art:picked('art'),code:scanned});
+  if(put(c)){saved=true;$('cardDlg').close();if(!old)cheer('add');toast(old?`${name} updated.`:live(c)?`🙂 ${name} added. ${usd(c.balance)} you won't forget.`:`${name} saved under Used or expired.`,old?()=>put(old):null)}};
+$('cardDel').onclick=()=>{const c=get(editing);if(c)askDelete(c,()=>{if(del(c)){saved=true;$('cardDlg').close();toast(`${c.name} deleted.`,()=>put(c))}})};
 
 /* Camera: a photo is read on this device and is never uploaded or kept. */
 const load=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>{s.remove();no(new Error('load '+src))};document.head.append(s)});
@@ -250,7 +301,7 @@ async function scan(file){const my=++job;busy(true);const say=m=>{if(my===job)$(
       const v=r.filter(x=>x.isValid!==false&&x.text),prod=x=>/^(EAN|UPC)/.test(x.format);for(const x of v)gifted??=readGift(x.text);code=v.find(x=>!prod(x)&&!/^https?:/i.test(x.text))||null}catch(e){fail++;console.warn(e)}
     if(my!==job)return;
     const gift=gifted;gifted=null;
-    if(gift){cv.width=0;$('more').open=true;$('f-name').value=gift.name;$('f-bal').value=(gift.balance/100).toFixed(2);$('f-exp').value=gift.expires;$('f-num').value=gift.number;$('f-pin').value=gift.pin;$('f-url').value=gift.url;$('f-note').value=gift.note;$('f-fee').value=gift.fee?(gift.fee/100).toFixed(2):'';$('f-ff').value=gift.feeFrom;setCol(gift.color);
+    if(gift){cv.width=0;$('more').open=true;$('f-name').value=gift.name;$('f-bal').value=(gift.balance/100).toFixed(2);$('f-exp').value=gift.expires;$('f-num').value=gift.number;$('f-pin').value=gift.pin;$('f-url').value=gift.url;$('f-note').value=gift.note;$('f-fee').value=gift.fee?(gift.fee/100).toFixed(2):'';$('f-ff').value=gift.feeFrom;setCol(gift.color);for(const x of document.getElementsByName('art'))x.checked=x.value===gift.art;
       if(![...$('f-cat').options].some(o=>o.value===gift.cat))$('f-cat').add(new Option(gift.cat,gift.cat),0);$('f-cat').value=gift.cat;$('newCatRow').hidden=true;scanned=gift.code;
       return say(`${gift.name} received. Tap Save card to keep it.`)}
     say(code?'Barcode found. Reading the text…':'Reading the text. The first photo takes longer…');
@@ -281,14 +332,21 @@ async function save(name,type,text){
 const before=(date,list)=>list.map(n=>{const d=new Date(date);d.setDate(d.getDate()-n);return{n,d}}).filter(x=>x.d>today());
 const ymd=d=>ymdStr(d).replace(/-/g,''),ie=s=>String(s).replace(/[\\;,]/g,'\\$&').replace(/\r?\n/g,'\\n');
 function events(c){const out=[];if(validDay(c.expires))for(const{n,d}of before(day(c.expires),[30,7,1]))out.push({id:`${c.id}-${n}`,d,t:`Use ${c.name} gift card`,x:`${usd(est(c))} left. Expires ${nice(c.expires)}.`});
-  const f=feeState(c);if(f.next&&!f.charging)for(const{n,d}of before(f.next,[30,7]))out.push({id:`${c.id}-f${n}`,d,t:`Use ${c.name} gift card before fees start`,x:`${usd(est(c))} left. It loses ${usd(c.fee)} a month from ${nice(f.next)}.`});
+  const f=feeState(c);if(f.next&&!f.charging&&!(validDay(c.expires)&&f.next>=day(c.expires)))for(const{n,d}of before(f.next,[30,7]))out.push({id:`${c.id}-f${n}`,d,t:`Use ${c.name} gift card before fees start`,x:`${usd(est(c))} left. It loses ${usd(c.fee)} a month from ${nice(f.next)}.`});
   return out}
 function ics(list){const now=new Date().toISOString().replace(/[-:]|\.\d+/g,'');
   return['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Gift card wallet//EN',...list.flatMap(e=>['BEGIN:VEVENT',`UID:${e.id}@giftwallet`,`DTSTAMP:${now}`,`DTSTART:${ymd(e.d)}T090000`,`DTEND:${ymd(e.d)}T091500`,...(e.rule?[e.rule]:[]),`SUMMARY:${ie(e.t)}`,`DESCRIPTION:${ie(e.x)}`,'BEGIN:VALARM','ACTION:DISPLAY',`DESCRIPTION:${ie(e.t)}`,'TRIGGER:PT0S','END:VALARM','END:VEVENT']),'END:VCALENDAR',''].join('\r\n')}
-$('remind').onclick=async()=>{const l=cards.filter(live).flatMap(events);if(!l.length)return toast('No card has an expiration or fee date far enough ahead for an alert.');const r=await save('gift-card-alerts.ics','text/calendar',ics(l));if(r)toast('Open the file to add the alerts to your calendar.');if(r===false)toast('The file could not be saved here.')};
-async function monthly(){const d=today(),m=new Date(d.getFullYear(),d.getMonth()+1,Math.min(d.getDate(),28));
-  const r=await save('backup-alert.ics','text/calendar',ics([{id:'monthly-backup',d:m,rule:'RRULE:FREQ=MONTHLY',t:'Back up my gift cards',x:'Open Gift Card Wallet from the Home Screen, tap Menu, then Back up my wallet.'}]));
-  if(r){setBk({alert:true});$('alertDlg').close();toast('Open the file to add the monthly alert to your calendar.')}if(r===false)toast('The file could not be saved here.')}
+/* iPhone: a Home Screen app cannot open a calendar file, so Safari opens a small page that can. Only names and dates are passed, after the # sign, which is never sent to a server. */
+const isIos=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);
+let calFile=null;
+async function toCalendar(list,name,text,then){calFile=async()=>{const r=await save(name,'text/calendar',ics(list));if(r){then?.();$('calDlg').close();toast('Open the file to add the alerts to your calendar.')}if(r===false)toast('The file could not be saved here.')};
+  if(!isIos)return calFile();
+  const d=list.slice(0,150).map(e=>[e.id,ymd(e.d),e.t,e.rule?1:0]);$('calGo').href='add.html#'+btoa(unescape(encodeURIComponent(JSON.stringify(d)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  $('calGo').onclick=()=>{then?.();setTimeout(()=>$('calDlg').close(),400)};$('calText').textContent=text+' A page opens in Safari. Tap Add to Calendar there, and pick the calendar you want.';$('calDlg').showModal()}
+$('calFile').onclick=()=>calFile?.();
+$('remind').onclick=()=>{const l=cards.filter(live).flatMap(events).sort((x,y)=>x.d-y.d);if(!l.length)return toast('No card has an expiration or fee date far enough ahead for an alert.');toCalendar(l,'gift-card-alerts.ics',`${l.length} ${l.length===1?'alert':'alerts'} for your cards, at 9 am.`)};
+function monthly(){const d=today(),m=new Date(d.getFullYear(),d.getMonth()+1,Math.min(d.getDate(),28));$('alertDlg').close();
+  toCalendar([{id:'monthly-backup',d:m,rule:'RRULE:FREQ=MONTHLY',t:'Back up my gift cards',x:'Open Gift Card Wallet from the Home Screen, tap Menu, then Back up my wallet.'}],'backup-alert.ics','One alert each month to back up your wallet.',()=>setBk({alert:true}))}
 $('bkAlert').onclick=$('alertGo').onclick=monthly;
 /* Backups: AES-GCM, with a key made from the password by PBKDF2. */
 const ITER=600000,b64=u=>{let s='';for(const x of new Uint8Array(u))s+=String.fromCharCode(x);return btoa(s)},un64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -319,8 +377,9 @@ async function backup(){if(!cards.length)return toast('There are no cards to bac
 const newPass=()=>askPass('make',async p=>{const salt=b64(crypto.getRandomValues(new Uint8Array(16)));setBk({key:await derive(p,salt,ITER),salt,iter:ITER,dirty:true});if(!cards.length)return'';ready=await seal();$('fileDlg').showModal();return''});
 $('fileGo').onclick=()=>saveBackup(ready,false);
 $('backup').onclick=$('nagBtn').onclick=backup;$('newpass').onclick=newPass;
+$('lockNagGo').onclick=()=>$('lockSet').click();$('lockNagNo').onclick=()=>{setBk({noLock:true});draw()};
 $('nagNo').onclick=()=>{setBk({later:Date.now()+3*864e5});draw()};
-function nag(){const days=bk.last?Math.floor((Date.now()-bk.last)/864e5):null,show=cards.length&&bk.dirty!==false&&!(bk.later>Date.now())&&(days===null||days>=7);
+function nag(){$('lockNag').hidden=!!(OLD||vault||sealed||bk.noLock||!bk.last||!cards.some(c=>c.pin||c.number));const days=bk.last?Math.floor((Date.now()-bk.last)/864e5):null,show=cards.length&&bk.dirty!==false&&!(bk.later>Date.now())&&(days===null||days>=7);
   $('nag').hidden=!show||!$('moved').hidden;$('nagText').textContent=days===null?'Your cards are only on this phone. Save a backup so a lost phone does not lose them.':`Your last backup is ${days} days old, and your cards have changed since then.`}
 function restoreCards(list,made){const now=read(),m=new Map(now.map(c=>[c.id,c]));let n=0;
   for(const x of list.map(clean)){if(x&&!(m.get(x.id)?.updated>=x.updated)){m.set(x.id,x);n++}}
@@ -347,7 +406,7 @@ async function passOk(p){for(const j of stored())if(j)try{await openVault(j,p);r
 const setLock=()=>askPass('make',async p=>{const list=read(),v=await makeVault(p);await chain;const was=vault;cards=list;good=null;vault=v;await persist();
   if(!good){vault=was;return'The passcode could not be saved. Nothing was changed.'}
   setBk({});try{localStorage.removeItem(KEY+'.damaged')}catch{}draw();$('menuDlg').close();toast('Passcode set. The app asks for it each time it opens.');return''},
-  'Choose a passcode','Use at least 6 characters. Six digits stop someone who picks up your phone. A longer phrase is stronger. Nobody can reset it, so keep your backup and its password.',6);
+  'Choose a passcode','Use at least 6 characters. A short phrase, such as three words, is best if you store PINs. Six digits only stop someone who picks up your phone. Nobody can reset it, so keep your backup and its password.',6);
 const wrong='That passcode is not right.';
 $('lockSet').onclick=()=>{if(vault)return askPass('open',async p=>{if(!await passOk(p))return wrong;$('passDlg').close();setTimeout(setLock,50);return''},'Enter your current passcode','Then you can choose a new one.',6);
   if(cards.length&&(!bk.last||bk.dirty))return toast('Back up your wallet first. If you forget the passcode, the backup is the only way back.');setLock()};
@@ -368,21 +427,21 @@ let leftAt=0;document.addEventListener('visibilitychange',()=>{if(document.hidde
 
 /* QR codes */
 const TAG='GIFTWALLET1:';
-function readGift(t){if(!t.startsWith(TAG))return null;try{const a=JSON.parse(t.slice(TAG.length));return clean({name:a[0],cat:a[1],balance:a[2],expires:a[3],number:a[4],pin:a[5],url:a[6],note:a[7],color:a[8],code:a[9]?{text:a[9],format:a[10]}:null,fee:a[11],feeFrom:a[12]})}catch{return null}}
+function readGift(t){if(!t.startsWith(TAG))return null;try{const a=JSON.parse(t.slice(TAG.length));return clean({name:a[0],cat:a[1],balance:a[2],expires:a[3],number:a[4],pin:a[5],url:a[6],note:a[7],color:a[8],code:a[9]?{text:a[9],format:a[10]}:null,fee:a[11],feeFrom:a[12],art:a[13]})}catch{return null}}
 async function showQr(title,text,data,link){$('qrTitle').textContent=title;$('qrText').textContent=text;$('qrLink').hidden=!link;$('qrDel').hidden=!!link;$('qr').replaceChildren();$('qrDlg').showModal();
   try{const r=await(await zx()).writeBarcode(data,{format:'QRCode',scale:6,withQuietZones:true});if(!r.image)throw new Error(r.error);const im=new Image(),u=URL.createObjectURL(r.image);im.onload=()=>URL.revokeObjectURL(u);im.alt='QR code';im.src=u;$('qr').replaceChildren(im)}
   catch(e){console.warn(e);$('qr').textContent='The QR code could not be made.'}}
 let giving=null;
-function giveCard(c){const pack=note=>TAG+JSON.stringify([c.name,c.cat,est(c),c.expires,c.number,c.pin,c.url,note,c.color,c.code?.text||'',c.code?.format||'',c.fee,c.feeFrom]).replace(/[\u0080-\uffff]/g,x=>'\\u'+x.charCodeAt(0).toString(16).padStart(4,'0'));
+function giveCard(c){const pack=note=>TAG+JSON.stringify([c.name,c.cat,est(c),c.expires,c.number,c.pin,c.url,note,c.color,c.code?.text||'',c.code?.format||'',c.fee,c.feeFrom,c.art]).replace(/[\u0080-\uffff]/g,x=>'\\u'+x.charCodeAt(0).toString(16).padStart(4,'0'));
   let d=pack(c.note);if(d.length>700)d=pack('');if(d.length>1100)return toast('This card holds too much data for one QR code.');giving=c.id;
   showQr('Give '+c.name,'On the other phone, open this app, tap Add card, then Use camera, and take a photo of this code. Treat the code like cash: it includes the card number and PIN. It works only in this app, not at a store.',d,false)}
-$('qrDel').onclick=()=>{const c=get(giving);if(c&&del(c)){$('qrDlg').close();$('viewDlg').close();toast(`${c.name} deleted.`,()=>put(c))}};
+$('qrDel').onclick=()=>{const c=get(giving);if(c)askDelete(c,()=>{if(del(c)){$('qrDlg').close();$('viewDlg').close();toast(`${c.name} deleted.`,()=>put(c))}})};
 const appUrl=()=>location.host==='clique0j.github.io'?'https://giftcardwallet.github.io/':location.href.split(/[?#]/)[0];
 $('share').onclick=()=>showQr('Share this app','Your friend points the iPhone camera at this code, opens the link in Safari, and adds the app to the Home Screen. They start with an empty wallet. Your cards are not shared.',appUrl(),true);
 $('qrLink').onclick=async()=>{if(navigator.share){try{await navigator.share({title:'Gift Card Wallet',url:appUrl()});return}catch(e){if(e.name==='AbortError')return}}toast(await copy(appUrl())?'Link copied.':'Copy the address from your browser to share it.')};
 
 /* The first address is shared with other apps, so the wallet moved to its own. Old copies point there. */
-const HOME='https://giftcardwallet.github.io/',OLD=location.host==='clique0j.github.io'||/[?&]old\b/.test(location.search);
+
 if(OLD){$('moved').hidden=false;$('movedGo').href=HOME;$('movedBack').onclick=backup;$('movedCopy').onclick=async()=>toast(await copy(HOME)?'Address copied.':HOME)}
 /* Install */
 const alone=matchMedia('(display-mode:standalone)').matches||navigator.standalone,ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);

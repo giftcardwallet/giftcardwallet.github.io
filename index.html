@@ -17,8 +17,10 @@
 <div id="shell">
 <header>
   <div class="top"><h1>Gift Card Wallet</h1><button id="menuBtn">Menu</button></div>
+  <div class="find" id="find" hidden><input id="q" type="search" placeholder="Which store are you in?" aria-label="Find a card by store" autocomplete="off" autocorrect="off" spellcheck="false" enterkeyhint="go"><button id="qx" hidden>Cancel</button></div>
   <p class="sum"><span class="num" id="total">$0.00</span>left to spend</p>
   <p id="next"></p>
+  <p id="stat" hidden></p>
   <button class="go" id="add">Add card</button>
 </header>
 <main>
@@ -26,9 +28,9 @@
   <ol><li>Tap Back up now and save the file.</li><li>Open the new address in Safari and add it to your Home Screen.</li><li>In the new app, tap Menu, then Restore from a backup.</li><li>Check that it shows <b id="movedSum"></b>.</li></ol>
   <p>Keep this app until you have checked. Your cards do not move by themselves.</p>
   <button class="go" id="movedBack">Back up now</button><a class="btn" id="movedGo" target="_blank" rel="noopener">Open the new address</a><button id="movedCopy">Copy the address</button></div>
+  <div id="lockNag" class="note" hidden><p>Your card numbers and PINs are saved without a passcode. Set one so that only you can read them.</p><button class="go" id="lockNagGo">Set a passcode</button><button id="lockNagNo">No thanks</button></div>
   <div id="nag" class="note" hidden><p id="nagText"></p><button class="go" id="nagBtn">Back up now</button><button id="nagNo">Remind me later</button></div>
   <div id="install" class="note" hidden><p id="installText"></p><button id="installBtn" hidden>Install</button><button id="installNo">Not now</button></div>
-  <input id="q" type="search" placeholder="Search cards" aria-label="Search cards">
   <div class="chips" id="chips" role="group" aria-label="Filter by category"></div>
   <div id="list"></div>
 </main>
@@ -56,6 +58,7 @@
 <p class="hint">Some cards lose value when unused. The fee is in the small print on the card. In the US, fees can start only after a year without use, so count one year from the purchase or last use.</p>
 <label>Notes<textarea id="f-note" rows="2" maxlength="300" placeholder="Where the card is, who gave it"></textarea></label>
 <fieldset><legend>Card color</legend><div id="swatches"></div></fieldset>
+<fieldset><legend>Card design</legend><div id="arts"></div></fieldset>
 </details>
 <p class="err" id="cardErr" role="alert" hidden></p>
 <div class="row"><button class="go">Save card</button><button type="button" data-close>Cancel</button><button type="button" id="cardDel">Delete</button></div>
@@ -71,20 +74,24 @@
 
 <dialog id="menuDlg" aria-labelledby="menuTitle">
 <h2 id="menuTitle">Menu</h2>
-<fieldset><legend>Background color</legend><div id="looks"></div></fieldset>
-<div class="menu">
-<button id="lockSet">Set a passcode</button>
-<button id="lockOff" hidden>Turn off the passcode</button>
-<button id="remind">Add card alerts to my calendar</button>
-<button id="bkAlert">Add a monthly backup alert to my calendar</button>
+<div class="menu"><h3>Keep it safe</h3>
 <button id="backup">Back up my wallet</button>
 <button id="restore">Restore from a backup</button>
+<button id="lockSet">Set a passcode</button>
+<button id="lockOff" hidden>Turn off the passcode</button>
 <button id="newpass" hidden>Change my backup password</button>
+<p class="hint" id="lastBackup"></p>
+<h3>Reminders</h3>
+<button id="remind">Alert me before cards expire</button>
+<button id="bkAlert">Alert me to back up each month</button>
+<h3>Friends</h3>
 <button id="share">Share this app with a QR code</button>
+<p class="hint">Your cards are stored only in this app on this device. Friends start with an empty wallet.</p>
+<h3>Look and sound</h3>
+<fieldset><legend>Background color</legend><div id="looks"></div></fieldset>
+<label class="switch"><input type="checkbox" id="sound"><span>Play a sound when I add or use a card</span></label>
 </div>
 <input type="file" id="backFile" accept=".json,application/json" hidden>
-<p class="hint">Your cards are stored only in this app on this device. Friends you share the app with start with an empty wallet.</p>
-<p class="hint" id="lastBackup"></p>
 <div class="row"><button data-close>Close</button></div>
 </dialog>
 <dialog id="passDlg" aria-labelledby="passTitle"><form id="passForm" novalidate>
@@ -111,11 +118,23 @@
 </form></dialog>
 
 <dialog id="alertDlg" aria-labelledby="alertTitle"><h2 id="alertTitle">Backup saved</h2>
-<p>Do you want a reminder to back up each month? Your calendar can alert you, the same way it does before a card expires. Tap Add alert, then open the file and add the event.</p>
+<p>Do you want a reminder to back up each month? Your calendar can alert you, the same way it does before a card expires.</p>
 <div class="row"><button class="go" id="alertGo">Add alert</button><button data-close>Not now</button></div></dialog>
+
+<dialog id="calDlg" aria-labelledby="calTitle"><h2 id="calTitle">Add to your calendar</h2>
+<p id="calText"></p>
+<div class="row"><a class="btn go" id="calGo" target="_blank" rel="noopener">Choose my calendar</a><button id="calFile">Save a file instead</button><button data-close>Close</button></div></dialog>
+
+<dialog id="payDlg" aria-labelledby="payName"><h2 id="payName"></h2><p class="num" id="payBal"></p>
+<div id="payBar"></div><p id="payNum"></p><p id="payPin"></p>
+<p class="tip" id="payTip"></p>
+<div class="row"><button class="go" id="payUsed">I used this card</button><button data-close>Close</button></div></dialog>
+
+<dialog id="askDlg" aria-labelledby="askTitle"><h2 id="askTitle"></h2><p id="askText"></p>
+<div class="row"><button class="bad" id="askYes">Delete</button><button data-close>Keep it</button></div></dialog>
 
 <dialog id="qrDlg" aria-labelledby="qrTitle"><h2 id="qrTitle"></h2><div class="qr" id="qr"></div><p id="qrText"></p>
 <div class="row"><button class="go" id="qrLink">Send the link</button><button id="qrDel">Delete it from my wallet</button><button data-close>Close</button></div></dialog>
-<div id="toast" role="status" hidden><span></span><button hidden>Undo</button></div>
+<div id="toast" role="status" popover="manual" hidden><span></span><button hidden>Undo</button></div>
 <script src="app.js"></script>
 </body></html>

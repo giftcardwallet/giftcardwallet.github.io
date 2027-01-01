@@ -38,7 +38,7 @@ main{padding:16px max(16px,env(safe-area-inset-right,0px)) calc(90px + env(safe-
 
 .pass{display:flex;flex-direction:column;justify-content:flex-start;align-items:stretch;text-align:left;width:100%;height:210px;border:0;border-radius:18px;padding:14px 18px;color:#fff;box-shadow:0 -3px 12px #0d101340;position:relative;overflow:hidden}
 .pass+.pass{margin-top:-122px}
-.pass::before{content:"";position:absolute;inset:0 24% 0 auto;width:18px;background:#ffffff24}
+
 .pass>*{position:relative}
 .pass .a{display:flex;justify-content:space-between;gap:14px;align-items:baseline}
 .pass .n{font:800 21px/1.15 Gabarito,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -112,3 +112,37 @@ dialog #toast{inset:calc(14px + env(safe-area-inset-top,0px)) 16px auto}
 dialog:not(#lockDlg){padding-top:0;box-shadow:0 90px 0 0 var(--bg)}
 dialog:not(#lockDlg)::before{position:sticky;top:0;left:auto;display:block;width:auto;height:28px;margin:0 -18px;border-radius:24px 24px 0 0;z-index:2;background:linear-gradient(var(--line),var(--line)) center 10px/38px 5px no-repeat,var(--bg)}
 }
+
+/* Card designs: white shapes over the card color. */
+.pass::before,.face::before,#arts span::before{content:'';position:absolute;inset:0;pointer-events:none;border-radius:inherit}
+.face,#arts span{position:relative;overflow:hidden}.face>*{position:relative}
+.art-ribbon::before{background:linear-gradient(#ffffff26,#ffffff26) 78% 0/18px 100% no-repeat}
+.art-dots::before{background:radial-gradient(circle,#ffffff2b 0 5px,#fff0 5.6px) 0 0/26px 26px}
+.art-stripes::before{background:repeating-linear-gradient(120deg,#ffffff1f 0 12px,#fff0 12px 30px)}
+.art-waves::before{background:radial-gradient(circle at 50% 120%,#fff0 0 17px,#ffffff2b 17.6px 21px,#fff0 21.6px) 0 0/40px 24px}
+.art-confetti::before{background:radial-gradient(circle,#ffe14d73 0 4px,#fff0 4.6px) 6px 4px/47px 43px,radial-gradient(circle,#ffffff4d 0 3px,#fff0 3.6px) 22px 17px/37px 51px,radial-gradient(circle,#ffb3c673 0 5px,#fff0 5.6px) 33px 30px/61px 57px,radial-gradient(circle,#9fe3ff66 0 3px,#fff0 3.6px) 12px 26px/53px 39px}
+.art-check::before{background:conic-gradient(#ffffff1c 25%,#fff0 0 50%,#ffffff1c 0 75%,#fff0 0) 0 0/36px 36px}
+#arts{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 12px}#arts label{margin:0;position:relative;font-weight:400;font-size:14px;text-align:center;width:68px}#arts input{position:absolute;inset:0;opacity:0;margin:0;width:100%;height:100%;min-height:0}
+#arts span{display:block;width:60px;height:44px;margin:0 auto 3px;border-radius:10px;background:#0b7285}#arts :checked+span{outline:3px solid var(--ink);outline-offset:2px}#arts :focus-visible+span{outline:3px solid #5aa9ff}
+fieldset+fieldset{margin-top:10px}
+dialog:focus{outline:none}
+.wide{width:100%;min-height:54px;font-size:18px;margin-bottom:10px}.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.grid>*{padding-inline:8px}
+.bad{background:#b3001b;color:#fff;border-color:transparent}#cardDel,#qrDel{color:light-dark(#b3001b,#ff9d9d)}
+#pin{margin-top:8px}#pin .d,#payPin .d{display:inline-block;margin-right:8px}#pin button{color:#111;border-color:#aab2ba}
+#stat{margin:-8px 0 16px;font-weight:600}
+.menu h3{font-size:18px;margin:12px 0 0}.menu h3:first-child{margin-top:0}.menu .hint{margin:0}
+.switch{display:flex;align-items:center;gap:12px;font-weight:400;margin:0;min-height:44px}.switch input{width:24px;height:24px;min-height:0;margin:0;flex:none;accent-color:var(--btn)}
+#payDlg{background:#fff;color:#111;text-align:center;--bg:#fff;--line:#c4cad1}#payDlg h2{margin:6px 0 0}#payDlg .num{font-size:40px;margin:6px 0 14px}
+#payBar img{display:block;margin:auto;image-rendering:pixelated}#payNum{font-size:25px;font-weight:600;margin:14px 0 8px;overflow-wrap:anywhere;letter-spacing:.5px}#payPin{font-size:22px;font-weight:600;margin:0 0 10px}#payPin button{font-size:16px}
+#payDlg .tip{color:#4b535c;font-size:15px;margin:8px 0 14px}#payDlg .row{justify-content:center}#payDlg .go{background:#1c2024;color:#fff}#payDlg button{border-color:#aab2ba}
+#toast[popover]{color:#fff}
+.party{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;border:0;padding:0;margin:0;background:none;pointer-events:none;overflow:hidden;z-index:20}
+.party i{position:absolute;top:-16px;width:9px;height:14px;border-radius:2px;animation:fall 1.9s ease-in forwards}@keyframes fall{to{transform:translateY(105vh) rotate(var(--r))}}
+@media(max-width:600px){#payDlg{min-height:calc(94dvh - env(safe-area-inset-top,0px))}}
+a.btn.go{background:var(--btn);color:var(--btnink);border-color:transparent}header a.btn.go{background:var(--hink);color:var(--head)}
+
+/* The store search comes first. While it is in use, everything else makes room for the results above the keyboard. */
+.find{display:flex;gap:10px;margin-top:16px}.find input{min-height:54px;border:0;border-radius:14px;background:#fff;color:#1c2024;font-size:18px;padding-inline:16px;-webkit-appearance:none;appearance:none}.find input::placeholder{color:#5b636c;opacity:1}:root[data-look=light] .find input{border:1.5px solid #9aa3ad}.find button{flex:none}
+.finding .sum,.finding #next,.finding #stat,.finding #add,.finding .note,.finding .chips{display:none}.finding header{padding-bottom:16px}
+@media(orientation:landscape) and (max-height:500px){#payDlg{width:calc(100vw - 24px);max-width:none;max-height:96dvh;padding-top:8px}#payDlg .num{display:inline-block;font-size:24px;margin:0 0 6px 10px}#payDlg h2{display:inline-block;font-size:22px;margin:0}#payNum{margin:8px 0 4px}}
+@media(min-width:601px) and (min-height:501px){#payDlg{width:min(720px,calc(100vw - 40px))}}
