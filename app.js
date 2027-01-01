@@ -107,7 +107,7 @@ document.addEventListener('click',e=>{if(e.target.closest('[data-close]'))e.targ
 function openView(id){viewing=id;const c=get(id);if(!c)return;
   $('view').innerHTML=`<div class="face" style="background:${c.color}"><h2 id="v-name">${esc(c.name)}</h2><span class="num">${usd(live(c)?est(c):c.balance)}</span>${tag(c)}${live(c)&&feeState(c).n?`<p class="est">Estimate after ${feeState(c).n} monthly ${feeState(c).n===1?"fee":"fees"}. The last confirmed balance was ${usd(c.balance)}. Check the real balance.</p>`:""}
 ${c.code||c.number?`<div class="code"><div id="bar"></div>${c.number?`<p class="d">${esc(c.number)}</p>`:''}${c.pin?`<p id="pin"><button type="button" data-v="pin">Show PIN</button></p>`:''}</div>`:''}</div>
-<div class="row"><button class="go" data-v="bal">Update balance</button>${c.url?`<a class="btn" data-v="check" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">Check online</a>`:''}${c.number?'<button data-v="copy">Copy number</button>':''}<button data-v="edit">Edit</button><button data-v="give">Give by QR code</button><button data-close>Close</button></div>
+<div class="row"><button class="go" data-v="bal">Update balance</button>${c.url?`<a class="btn" data-v="check" href="${esc(c.url)}" target="_blank" rel="noopener noreferrer">Check online</a>`:''}${c.number?'<button data-v="copy">Copy number</button>':''}<button data-v="edit">Edit</button><button data-v="give">Give to a friend</button><button data-close>Close</button></div>
 <dl><dt>Category</dt><dd>${esc(c.cat)}</dd>${c.expires?`<dt>Expires</dt><dd>${nice(c.expires)}</dd>`:''}${c.fee&&c.feeFrom?`<dt>Fee</dt><dd>${usd(c.fee)} a month from ${nice(c.feeFrom)}</dd>`:''}${c.url?`<dt>Balance page</dt><dd>${esc(new URL(c.url).hostname)}</dd>`:''}${c.note?`<dt>Notes</dt><dd>${esc(c.note)}</dd>`:''}</dl>
 ${c.log.length?`<h3>History</h3><ul id="log">${c.log.map((l,i)=>`<li><span>${l.kind==='set'?`Balance set to ${usd(l.amt)}`:`Spent ${usd(l.amt)}`}, ${nice(new Date(l.at))}</span>${i===c.log.length-1?'<button data-v="undo">Undo</button>':''}</li>`).reverse().join('')}</ul>`:''}`;
   if(!$('viewDlg').open)$('viewDlg').showModal();
@@ -145,13 +145,13 @@ $('looks').onchange=e=>looks.set(e.target.value);
 const setCol=c=>{for(const r of document.getElementsByName('col'))r.checked=r.value===c};
 let draftId='',saved=false;
 const FIELDS=['f-name','f-bal','f-exp','f-cat','f-newcat','f-num','f-pin','f-url','f-fee','f-ff','f-note'];
-function openCard(c){editing=c?c.id:null;draftId=newId();saved=false;autoBal=null;scanned=c?.code||null;job++;$('cardForm').reset();
+function openCard(c){editing=c?c.id:null;draftId=newId();saved=false;autoBal=null;scanned=c?.code||null;guessed='';job++;$('cardForm').reset();
   $('cardTitle').textContent=c?'Edit card':'Add a card';$('cardDel').hidden=!c;
   const cats=[...new Set([...CATS,...cards.map(x=>x.cat)])];
   $('f-cat').innerHTML=cats.map(x=>`<option>${esc(x)}</option>`).join('')+'<option value="+new">New category…</option>';
   $('f-cat').value=c?.cat||'Shopping';$('newCatRow').hidden=true;
   $('f-name').value=c?.name||'';$('f-bal').value=c?(c.balance/100).toFixed(2):'';$('f-exp').value=c?.expires||'';$('f-num').value=c?.number||'';$('f-pin').value=c?.pin||'';$('f-url').value=c?.url||'';$('f-note').value=c?.note||'';$('f-fee').value=c?.fee?(c.fee/100).toFixed(2):'';$('f-ff').value=c?.feeFrom||'';setCol(c?.color);
-  $('scanMsg').textContent='Take a photo of the back, where the barcode and number are. Then take one of the front if the date is there.';busy(false);err('cardErr');$('more').open=!!c;$('cardDlg').showModal();$('cardDlg').scrollTop=0}
+  $('scanMsg').textContent='Take a photo of the back for the barcode and number, then one of the front for the store and amount.';busy(false);err('cardErr');$('more').open=!!c;$('cardDlg').showModal();$('cardDlg').scrollTop=0}
 /* A new card closed by accident can be brought back. */
 $('cardDlg').addEventListener('close',()=>{job++;if(saved||editing||!($('f-name').value.trim()||$('f-num').value))return;const v=FIELDS.map(i=>$(i).value),code=scanned;
   toast('Card not saved.',()=>{openCard();FIELDS.forEach((i,k)=>$(i).value=v[k]);$('newCatRow').hidden=$('f-cat').value!=='+new';scanned=code;$('more').open=!!$('f-num').value})});
@@ -207,12 +207,38 @@ function amount(data,width,fee){const w=data.words||[],all=[];w.forEach((x,i)=>{
     const near=w.filter(y=>y!==x&&Math.abs(y.bbox.y0+y.bbox.y1-x.bbox.y0-x.bbox.y1)<h*2).map(y=>y.text).join(' ')+' '+w.slice(Math.max(0,i-4),after+4).map(y=>y.text).join(' ');
     if(/fee|charge|month|minimum|maximum|up to/i.test(near)&&h<width*.05||v===fee&&h<width*.05)return;all.push({v,h:h/width})});
   all.sort((a,b)=>b.h-a.h);const top=all[0];return top&&!all.some(x=>x.v!==top.v&&x.h>top.h*.75)?top:null}
-/* Large print reads best in a small picture, so that is tried first. */
-async function readAmount(w,cv,fee){await w.setParameters({tessedit_pageseg_mode:'11'});
-  for(const k of[.4,1]){let c=cv;if(k<1){c=document.createElement('canvas');c.width=cv.width*k;c.height=cv.height*k;const g=c.getContext('2d');g.imageSmoothingQuality='high';g.drawImage(cv,0,0,c.width,c.height)}
-    const a=amount((await w.recognize(c)).data,c.width,fee);if(c!==cv)c.width=0;if(a)return a}
-  return null}
+/* Turns any letters, light on dark or dark on light, into dark letters on white by comparing each point with its surroundings. */
+function boost(c){const W=c.width,H=c.height,g=c.getContext('2d',{willReadFrequently:true}),im=g.getImageData(0,0,W,H),p=im.data,R=Math.round(W/9),S=new Float64Array((W+1)*(H+1)),gain=new Uint8ClampedArray(W*H);
+  for(let ch=0;ch<3;ch++){for(let y=0;y<H;y++){let row=0;for(let x=0;x<W;x++){row+=p[(y*W+x)*4+ch];S[(y+1)*(W+1)+x+1]=S[y*(W+1)+x+1]+row}}
+    for(let y=0;y<H;y++){const a=Math.max(0,y-R),b=Math.min(H,y+R+1);for(let x=0;x<W;x++){const l=Math.max(0,x-R),q=Math.min(W,x+R+1),m=(S[b*(W+1)+q]-S[a*(W+1)+q]-S[b*(W+1)+l]+S[a*(W+1)+l])/((b-a)*(q-l)),d=Math.abs(p[(y*W+x)*4+ch]-m);if(d>gain[y*W+x])gain[y*W+x]=d}}}
+  for(let i=0;i<W*H;i++){const v=255-Math.max(0,gain[i]-22)*3.2;p[i*4]=p[i*4+1]=p[i*4+2]=v}g.putImageData(im,0,0)}
+/* Large print is read several times in different ways. An amount is used only when two readings agree and none of them outvotes it. */
+function agree(list){const n={};for(const a of list)(n[a.v]??=[]).push(a);const r=Object.values(n).sort((a,b)=>b.length-a.length);const d=v=>String(+v).replace('.',''),T=r[0];if(!T||T.length<2)return null;
+  /* Digits at the end are easily lost: $2 and $25. A longer reading that starts the same way beats a shorter one if seen twice, and otherwise leaves it empty. */
+  const L=r.filter(x=>x!==T&&d(x[0].v).startsWith(d(T[0].v))&&+x[0].v>+T[0].v).sort((a,b)=>b.length-a.length)[0];if(L)return L.length>1?L[0]:null;
+  return !r[1]||r[1].length<T.length?T[0]:null}
+/* The longest name read the same way twice wins. Failing that, the longest reading that contains another one, since letters get lost at the ends. */
+function pickName(list){const k=t=>t.toLowerCase().replace(/[^\p{L}\p{N}]/gu,''),L=[...list].sort((a,b)=>b.length-a.length);for(const a of L)if(list.filter(b=>k(a)===k(b)).length>1)return a;for(const a of L)if(list.filter(b=>b&&k(a).includes(k(b))).length>1)return a;return''}
+async function readLarge(w,cv,fee,want){await w.setParameters({tessedit_pageseg_mode:'11'});const A=[],N=[];let looks=0;
+  for(const[k,strong]of[[.5,true],[.4,false],[.36,true],[.6,false],[.28,true]]){if((!want.amt||(looks>2&&agree(A)))&&(!want.name||(N.length>2&&pickName(N))))break;
+    looks++;const c=document.createElement('canvas');c.width=cv.width*k;c.height=cv.height*k;const g=c.getContext('2d',{willReadFrequently:true});g.imageSmoothingQuality='high';g.drawImage(cv,0,0,c.width,c.height);if(strong)boost(c);
+    const d=(await w.recognize(c)).data,a=want.amt&&amount(d,c.width,fee),n=want.name&&storeName(d,c.width);if(a)A.push(a);if(n)N.push(n);c.width=0;if(globalThis.__dbg)console.log(JSON.stringify([k,strong,a&&a.v,n]))}
+  let name=pickName(N);/* A capital missing at the start means lost letters. */if(/^\p{Ll}/u.test(name)&&/\p{Lu}/u.test(name))name='';return{amt:agree(A),name}}
 let autoBal=null;
+/* Store name: the largest words on the front, skipping greetings, labels and small print. */
+const SKIP=/gift\s*card|e-?gift|\bcards?\b|\btest\b|\bvalue\b|balance|\bpin\b|expir|valid|number|www|\.(com|net|org)|customer|service|\bterms\b|visit|\bcall\b|\bscan\b|check|thank|happy|congrat|birthday|holiday|christmas|enjoy|merry|season|for you|just for|activat|redeem|store credit|voucher/i;
+const tidy=t=>t.replace(/[^\p{L}\p{N}&'’.\- ]+/gu,' ').replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu,'').replace(/\s+/g,' ').trim().replace(/(^| )([B-HJ-Z]) (?=\p{Ll}{2})/gu,'$1$2');
+const nicer=t=>t===t.toUpperCase()&&t.length>4?t.toLowerCase().replace(/(^|[\s\-&])(\p{L})/gu,(m,a,b)=>a+b.toUpperCase()):t;
+function storeName(data,W){const L=(data.lines||[]).map(l=>{const w=l.words.filter(x=>x.confidence>=70&&/[\p{L}\p{N}&]/u.test(x.text));
+    const t=tidy(w.map(x=>x.text).join(' ')),hs=w.filter(x=>/\p{L}{2}/u.test(x.text)).map(x=>x.bbox.y1-x.bbox.y0);if(!hs.length)return null;
+    return{t,h:Math.max(...hs),y0:Math.min(...w.map(x=>x.bbox.y0)),y1:Math.max(...w.map(x=>x.bbox.y1)),c:w.reduce((n,x)=>n+x.confidence,0)/w.length}}).filter(l=>l&&!SKIP.test(l.t)&&!/\d{4}/.test(l.t)&&(l.t.match(/\p{L}/gu)||[]).length>=2&&l.t.length<=40);
+  L.sort((a,b)=>b.h-a.h);const a=L[0];if(!a||a.h<W*.02||a.c<75)return'';
+  /* A name on two lines: about the same size, one right under the other. */
+  const b=L.find(l=>l!==a&&l.h>a.h*.75&&Math.min(Math.abs(l.y0-a.y1),Math.abs(a.y0-l.y1))<a.h*.9);
+  return nicer(b?(a.y0<b.y0?a.t+' '+b.t:b.t+' '+a.t):a.t).slice(0,60)}
+/* If only the back was read, a store's web address is a fair guess. The front replaces it. */
+let guessed='';
+function fromUrl(u){const p=String(u||'').replace(/^https?:\/\//,'').split('/')[0].split('.'),n=p.length>1?p[p.length-2]:'';return n.length<3||/gift|balance|card|example/.test(n)?'':n.split('-').filter(Boolean).map(x=>x[0].toUpperCase()+x.slice(1)).join(' ')}
 async function scan(file){const my=++job;busy(true);const say=m=>{if(my===job)$('scanMsg').textContent=m};say('Reading the photo…');
   try{
     const bmp=await createImageBitmap(file,{imageOrientation:'from-image'}).catch(()=>{throw new Error('image')});
@@ -230,12 +256,17 @@ async function scan(file){const my=++job;busy(true);const say=m=>{if(my===job)$(
     say(code?'Barcode found. Reading the text…':'Reading the text. The first photo takes longer…');
     try{const w=await ocr();await w.setParameters({tessedit_pageseg_mode:'6'});got=parse((await w.recognize(cv)).data.text);if(my===job){
       /* A later photo may correct a balance that an earlier photo filled in, but never one that was typed. */
-      const box=$('f-bal'),mine=autoBal&&box.value===autoBal.v;if(!box.value||mine){const a=await readAmount(w,cv,got.fee||(cents($('f-fee').value)>0?(cents($('f-fee').value)/100).toFixed(2):''));if(a&&my===job&&(!box.value||(box.value===autoBal?.v&&a.h>autoBal.h))){if(a.v!==box.value)box.value='';got.balance=a.v;autoBal=a}}}}catch(e){fail++;console.warn(e)}
+      const box=$('f-bal'),mine=autoBal&&box.value===autoBal.v,nm=$('f-name'),open=()=>!nm.value||nm.value===guessed;
+      /* The name is taken only from a photo of the front: one with no barcode, number or PIN. */
+      const want={amt:!box.value||mine,name:open()&&!code&&!got.number&&!got.pin};
+      if(want.amt||want.name){const o=await readLarge(w,cv,got.fee||(cents($('f-fee').value)>0?(cents($('f-fee').value)/100).toFixed(2):''),want),a=o.amt;
+        if(my===job&&open()){if(o.name){nm.value='';guessed='';got.name=o.name}else if(!nm.value)got.name=guessed=fromUrl(got.url)}
+        if(a&&my===job&&(!box.value||(box.value===autoBal?.v&&a.h>autoBal.h))){if(a.v!==box.value)box.value='';got.balance=a.v;autoBal=a}}}}catch(e){fail++;console.warn(e)}
     cv.width=0;if(my!==job)return;
     if(fail===2)throw new Error('engine');
     const found=[],fill=(id,v,n)=>{if(v&&!$(id).value){$(id).value=v;if($(id).closest('#more'))$('more').open=true;found.push(n)}};
     if(code){scanned={text:code.text,format:code.format};found.push('barcode')}
-    fill('f-num',got.number||(code&&/^[\w ]{6,40}$/.test(code.text)?code.text:''),'card number');
+    fill('f-name',got.name,'store');fill('f-num',got.number||(code&&/^[\w ]{6,40}$/.test(code.text)?code.text:''),'card number');
     fill('f-pin',got.pin,'PIN');fill('f-exp',got.expires,'expiration date');fill('f-bal',got.balance,'amount');fill('f-url',got.url,'web address');fill('f-fee',got.fee,'monthly fee');feeDefault();
     say(found.length?`Filled in: ${found.join(', ')}. Check each one against the card.`:'Nothing new could be read. Try again closer, flat and without glare, or type the details.');
   }catch(e){say(e.message==='image'?'That file is not a photo this browser can open.':'The photo reader did not load. Connect to the internet and try again, or type the details.')}
@@ -344,7 +375,7 @@ async function showQr(title,text,data,link){$('qrTitle').textContent=title;$('qr
 let giving=null;
 function giveCard(c){const pack=note=>TAG+JSON.stringify([c.name,c.cat,est(c),c.expires,c.number,c.pin,c.url,note,c.color,c.code?.text||'',c.code?.format||'',c.fee,c.feeFrom]).replace(/[\u0080-\uffff]/g,x=>'\\u'+x.charCodeAt(0).toString(16).padStart(4,'0'));
   let d=pack(c.note);if(d.length>700)d=pack('');if(d.length>1100)return toast('This card holds too much data for one QR code.');giving=c.id;
-  showQr('Give '+c.name,'On the other phone, open this app, tap Add card, then Use camera, and take a photo of this code. Treat the code like cash: it includes the card number and PIN.',d,false)}
+  showQr('Give '+c.name,'On the other phone, open this app, tap Add card, then Use camera, and take a photo of this code. Treat the code like cash: it includes the card number and PIN. It works only in this app, not at a store.',d,false)}
 $('qrDel').onclick=()=>{const c=get(giving);if(c&&del(c)){$('qrDlg').close();$('viewDlg').close();toast(`${c.name} deleted.`,()=>put(c))}};
 const appUrl=()=>location.host==='clique0j.github.io'?'https://giftcardwallet.github.io/':location.href.split(/[?#]/)[0];
 $('share').onclick=()=>showQr('Share this app','Your friend points the iPhone camera at this code, opens the link in Safari, and adds the app to the Home Screen. They start with an empty wallet. Your cards are not shared.',appUrl(),true);

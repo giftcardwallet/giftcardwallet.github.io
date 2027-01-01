@@ -31,7 +31,7 @@ Logging a purchase moves the fee date one year ahead, which follows US rules.
 
 QR codes
 Menu > Share this app with a QR code: a friend scans it with the iPhone camera.
-Open a card > Give by QR code: the other person reads it with Add card > Use camera inside the app.
+Open a card > Give to a friend: the other person reads it with Add card > Use camera inside the app.
 
 Put it on a friend's site
 Either link to your copy:
