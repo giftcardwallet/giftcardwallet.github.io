@@ -5,6 +5,10 @@ const $=i=>document.getElementById(i);let list=[];
 try{const t=decodeURIComponent(escape(atob(location.hash.slice(1).replace(/-/g,'+').replace(/_/g,'/'))));list=JSON.parse(t).slice(0,150).filter(e=>/^[\w-]{1,60}$/.test(e[0])&&/^20\d{6}$/.test(e[1])&&typeof e[2]==='string').map(e=>({id:e[0],d:e[1],t:e[2].slice(0,120),m:!!e[3]}))}catch{}
 const ie=s=>s.replace(/[\\;,]/g,'\\$&').replace(/[\r\n]+/g,' '),now=new Date().toISOString().replace(/[-:]|\.\d+/g,''),note='Open Gift Card Wallet from your Home Screen.';
 const ics=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Gift card wallet//EN',...list.flatMap(e=>['BEGIN:VEVENT',`UID:${e.id}@giftwallet`,`DTSTAMP:${now}`,`DTSTART:${e.d}T090000`,`DTEND:${e.d}T091500`,...(e.m?['RRULE:FREQ=MONTHLY']:[]),`SUMMARY:${ie(e.t)}`,`DESCRIPTION:${note}`,'BEGIN:VALARM','ACTION:DISPLAY',`DESCRIPTION:${ie(e.t)}`,'TRIGGER:PT0S','END:VALARM','END:VEVENT']),'END:VCALENDAR',''].join('\r\n');
+/* In the installed app this page replaces the wallet, so Back reopens it. In a separate Safari page that link would open an empty wallet, so it says what to do. */
+const app=navigator.standalone||matchMedia('(display-mode:standalone)').matches;
+if(!app){for(const i of['back','back2'])$(i).onclick=e=>{e.preventDefault();window.close();setTimeout(()=>{$('back').textContent='Close this page, then open the wallet from your Home Screen';$('done').hidden=true},300)}}
+$('go').addEventListener('click',()=>setTimeout(()=>$('done').hidden=false,1200));
 if(!list.length){$('go').hidden=true;$('how').textContent='There are no alerts here. Open Gift Card Wallet, tap Menu, then choose a reminder.'}
 else{$('n').textContent=`${list.length} ${list.length===1?'alert':'alerts'}, at 9 am`;
   const ios=/iPhone|iPad|iPod/.test(navigator.userAgent)||(/Mac/.test(navigator.userAgent)&&navigator.maxTouchPoints>1);

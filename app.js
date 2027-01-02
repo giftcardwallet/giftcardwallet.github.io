@@ -126,7 +126,7 @@ for(const d of document.querySelectorAll('dialog')){d.tabIndex=-1;const show=d.s
     d.style.transition=calm?'none':'transform .18s ease-out';d.style.transform=shut?'translateY(100%)':'';setTimeout(()=>{if(shut)d.close();d.style.transition='';d.style.transform=''},calm?0:180)};
   d.addEventListener('touchend',end);d.addEventListener('touchcancel',end)}
 /* Ask before anything is deleted. */
-let yes=null;function ask1(title,text,done){$('askTitle').textContent=title;$('askText').textContent=text;yes=done;$('askDlg').showModal()}
+let yes=null;function ask1(title,text,done,label='Delete',no='Keep it'){$('askYes').textContent=label;$('askDlg').querySelector('[data-close]').textContent=no;$('askTitle').textContent=title;$('askText').textContent=text;yes=done;$('askDlg').showModal()}
 $('askYes').onclick=()=>{const f=yes;$('askDlg').close();f?.()};$('askDlg').addEventListener('close',()=>yes=null);
 const askDelete=(c,done)=>ask1(`Delete ${c.name}?`,live(c)?`It still has ${usd(est(c))} on it. Its number and PIN will be removed from this phone.`:'Its details and history will be removed from this phone.',done);
 /* A little celebration. Sound can be turned off, and the iPhone silent switch also mutes it. */
@@ -223,6 +223,27 @@ $('cardForm').onsubmit=e=>{e.preventDefault();if(saved)return;
   if(put(c)){saved=true;$('cardDlg').close();if(!old)cheer('add');toast(old?`${name} updated.`:live(c)?`🙂 ${name} added. ${usd(c.balance)} you won't forget.`:`${name} saved under Used or expired.`,old?()=>put(old):null)}};
 $('cardDel').onclick=()=>{const c=get(editing);if(c)askDelete(c,()=>{if(del(c)){saved=true;$('cardDlg').close();toast(`${c.name} deleted.`,()=>put(c))}})};
 
+/* Receiving a card: the live camera looks for a friend's code by itself. Nothing is recorded. */
+let stream=null,camRun=0,incoming=null;
+const camOff=()=>{camRun++;stream?.getTracks().forEach(t=>t.stop());stream=null;$('cam').srcObject=null};
+async function receive(){incoming=null;$('recvTitle').textContent="Scan a friend's code";$('recvLive').hidden=false;$('recvGot').hidden=true;const say=m=>$('recvMsg').textContent=m;say('Starting the camera…');if(!$('recvDlg').open)$('recvDlg').showModal();
+  const run=++camRun;let st;try{st=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}},audio:false})}catch(e){if(run===camRun)say('The camera is not available. Allow camera access when your phone asks, or tap Take a photo instead.');return}
+  if(run!==camRun||!$('recvDlg').open){st.getTracks().forEach(t=>t.stop());return}
+  stream=st;const v=$('cam');v.srcObject=st;try{await v.play()}catch{}say("Point the camera at the code on your friend's phone. It is read by itself.");
+  let z;try{z=await zx()}catch{return say('The code reader did not load. Connect to the internet and try again.')}
+  const cv=document.createElement('canvas'),g=cv.getContext('2d',{willReadFrequently:true});let tries=0;
+  while(run===camRun&&stream){if(v.videoWidth){const k=Math.min(1,1000/Math.max(v.videoWidth,v.videoHeight));cv.width=v.videoWidth*k;cv.height=v.videoHeight*k;g.drawImage(v,0,0,cv.width,cv.height);
+      try{const q=await z.readBarcodes(g.getImageData(0,0,cv.width,cv.height),{formats:['QRCode'],tryHarder:true,maxNumberOfSymbols:1});if(run!==camRun)return;const t=q.find(x=>x.isValid!==false&&x.text)?.text;if(t){const got=readGift(t);if(got)return received(got);say("That code is not a gift card from this app. Ask your friend to open the card and tap Give to a friend.")}}catch(e){console.warn(e)}
+      if(++tries===50)say('Still looking. Move closer until the code fills the square, and ask your friend to turn up the brightness.')}
+    await new Promise(d=>setTimeout(d,180))}}
+function received(c){camOff();incoming=c;$('recvTitle').textContent='Card received ✓';$('recvLive').hidden=true;$('recvGot').hidden=false;const f=$('recvCard');f.className='face art-'+c.art;f.style.background=c.color;f.innerHTML=`<h2>${esc(c.name)}</h2><span class="num">${usd(c.balance)}</span>${tag(c)}`;
+  const same=c.number&&cards.some(x=>x.number.replace(/\s/g,'')===c.number.replace(/\s/g,''));$('recvSave').textContent=same?'Add a second copy':'Add to my wallet';
+  $('recvNote').textContent=same?'You already have a card with this number.':'Tap Add to my wallet to keep it. Then tell your friend they can remove their copy.';if(!$('recvDlg').open)$('recvDlg').showModal();cheer('add')}
+$('recvSave').onclick=()=>{const c=incoming;if(!c)return;incoming=null;if(put({...c,id:newId(),asOf:Date.now(),log:[]})){filter='All';draw();$('recvDlg').close();cheer('done');toast(`🎁 ${c.name} is in your wallet. ${usd(c.balance)} to enjoy!`)}else incoming=c};
+$('recv').onclick=()=>{$('cardDlg').close();receive()};
+$('recvPhoto').onclick=()=>{$('recvDlg').close();openCard();$('camFile').click()};
+$('recvDlg').addEventListener('close',camOff);document.addEventListener('visibilitychange',()=>{if(document.hidden&&stream){camOff();$('recvDlg').close()}});
+
 /* Camera: a photo is read on this device and is never uploaded or kept. */
 const load=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>{s.remove();no(new Error('load '+src))};document.head.append(s)});
 let zxP,ocrP,job=0;
@@ -301,9 +322,7 @@ async function scan(file){const my=++job;busy(true);const say=m=>{if(my===job)$(
       const v=r.filter(x=>x.isValid!==false&&x.text),prod=x=>/^(EAN|UPC)/.test(x.format);for(const x of v)gifted??=readGift(x.text);code=v.find(x=>!prod(x)&&!/^https?:/i.test(x.text))||null}catch(e){fail++;console.warn(e)}
     if(my!==job)return;
     const gift=gifted;gifted=null;
-    if(gift){cv.width=0;$('more').open=true;$('f-name').value=gift.name;$('f-bal').value=(gift.balance/100).toFixed(2);$('f-exp').value=gift.expires;$('f-num').value=gift.number;$('f-pin').value=gift.pin;$('f-url').value=gift.url;$('f-note').value=gift.note;$('f-fee').value=gift.fee?(gift.fee/100).toFixed(2):'';$('f-ff').value=gift.feeFrom;setCol(gift.color);for(const x of document.getElementsByName('art'))x.checked=x.value===gift.art;
-      if(![...$('f-cat').options].some(o=>o.value===gift.cat))$('f-cat').add(new Option(gift.cat,gift.cat),0);$('f-cat').value=gift.cat;$('newCatRow').hidden=true;scanned=gift.code;
-      return say(`${gift.name} received. Tap Save card to keep it.`)}
+    if(gift){cv.width=0;saved=true;$('cardDlg').close();received(gift);return}
     say(code?'Barcode found. Reading the text…':'Reading the text. The first photo takes longer…');
     try{const w=await ocr();await w.setParameters({tessedit_pageseg_mode:'6'});got=parse((await w.recognize(cv)).data.text);if(my===job){
       /* A later photo may correct a balance that an earlier photo filled in, but never one that was typed. */
@@ -342,7 +361,7 @@ let calFile=null;
 async function toCalendar(list,name,text,then){calFile=async()=>{const r=await save(name,'text/calendar',ics(list));if(r){then?.();$('calDlg').close();toast('Open the file to add the alerts to your calendar.')}if(r===false)toast('The file could not be saved here.')};
   if(!isIos)return calFile();
   const d=list.slice(0,150).map(e=>[e.id,ymd(e.d),e.t,e.rule?1:0]);$('calGo').href='add.html#'+btoa(unescape(encodeURIComponent(JSON.stringify(d)))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
-  $('calGo').onclick=()=>{then?.();setTimeout(()=>$('calDlg').close(),400)};$('calText').textContent=text+' A page opens in Safari. Tap Add to Calendar there, and pick the calendar you want.';$('calDlg').showModal()}
+  $('calGo').onclick=()=>{then?.();setTimeout(()=>$('calDlg').close(),400)};$('calText').textContent=text+' On the next page, tap Add to Calendar and pick the calendar you want. Then tap Back to my wallet.';$('calDlg').showModal()}
 $('calFile').onclick=()=>calFile?.();
 $('remind').onclick=()=>{const l=cards.filter(live).flatMap(events).sort((x,y)=>x.d-y.d);if(!l.length)return toast('No card has an expiration or fee date far enough ahead for an alert.');toCalendar(l,'gift-card-alerts.ics',`${l.length} ${l.length===1?'alert':'alerts'} for your cards, at 9 am.`)};
 function monthly(){const d=today(),m=new Date(d.getFullYear(),d.getMonth()+1,Math.min(d.getDate(),28));$('alertDlg').close();
@@ -433,11 +452,14 @@ async function showQr(title,text,data,link){$('qrTitle').textContent=title;$('qr
   catch(e){console.warn(e);$('qr').textContent='The QR code could not be made.'}}
 let giving=null;
 function giveCard(c){const pack=note=>TAG+JSON.stringify([c.name,c.cat,est(c),c.expires,c.number,c.pin,c.url,note,c.color,c.code?.text||'',c.code?.format||'',c.fee,c.feeFrom,c.art]).replace(/[\u0080-\uffff]/g,x=>'\\u'+x.charCodeAt(0).toString(16).padStart(4,'0'));
-  let d=pack(c.note);if(d.length>700)d=pack('');if(d.length>1100)return toast('This card holds too much data for one QR code.');giving=c.id;
-  showQr('Give '+c.name,'On the other phone, open this app, tap Add card, then Use camera, and take a photo of this code. Treat the code like cash: it includes the card number and PIN. It works only in this app, not at a store.',d,false)}
-$('qrDel').onclick=()=>{const c=get(giving);if(c)askDelete(c,()=>{if(del(c)){$('qrDlg').close();$('viewDlg').close();toast(`${c.name} deleted.`,()=>put(c))}})};
+  let d=pack(c.note);if(d.length>700)d=pack('');if(d.length>1100)return toast('This card holds too much data for one QR code.');giving=c.id;gaveAt=Date.now();
+  showQr('Give '+c.name,'1. On the other phone, open this app and tap Add card, then Scan a friend\'s code.\n2. Point it at this code. It reads the code by itself.\n3. When that phone says "Card received", come back here to remove your copy.\n\nTreat this code like cash. It works only in this app, not at a store.',d,false)}
+/* The phones never talk to each other, so the giver says when the card has arrived. Closing the code asks too, so a second copy is not left behind by accident. */
+let gaveAt=0;const gaveAway=()=>{const c=get(giving);if(!c)return;ask1(`Did your friend get ${c.name}?`,'If their phone says "Card received" and they added it, remove your copy. Until then, keep it.',()=>{if(del(c)){giving=null;$('qrDlg').close();$('viewDlg').close();toast(`🎁 ${c.name} given away. Nice!`,()=>put(c))}},'Yes, remove mine','Not yet, keep it')};
+$('qrDel').onclick=gaveAway;
+$('qrDlg').addEventListener('close',()=>{if(giving&&get(giving)&&Date.now()-gaveAt>4000&&!document.hidden)gaveAway();else giving=null});
 const appUrl=()=>location.host==='clique0j.github.io'?'https://giftcardwallet.github.io/':location.href.split(/[?#]/)[0];
-$('share').onclick=()=>showQr('Share this app','Your friend points the iPhone camera at this code, opens the link in Safari, and adds the app to the Home Screen. They start with an empty wallet. Your cards are not shared.',appUrl(),true);
+$('share').onclick=()=>{giving=null;showQr('Share this app','Your friend points the iPhone camera at this code, opens the link in Safari, and adds the app to the Home Screen. They start with an empty wallet. Your cards are not shared.',appUrl(),true);};
 $('qrLink').onclick=async()=>{if(navigator.share){try{await navigator.share({title:'Gift Card Wallet',url:appUrl()});return}catch(e){if(e.name==='AbortError')return}}toast(await copy(appUrl())?'Link copied.':'Copy the address from your browser to share it.')};
 
 /* The first address is shared with other apps, so the wallet moved to its own. Old copies point there. */

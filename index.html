@@ -41,7 +41,7 @@
 <dialog id="cardDlg" aria-labelledby="cardTitle"><form id="cardForm" novalidate>
 <h2 id="cardTitle">Add a card</h2>
 <div class="scan"><p id="scanMsg" role="status">Take a photo of the back for the barcode and number, then one of the front for the store and amount.</p>
-<div class="row"><button type="button" class="go" id="shoot">Use camera</button><button type="button" id="pick">Choose photo</button></div>
+<div class="row"><button type="button" class="go" id="shoot">Use camera</button><button type="button" id="pick">Choose photo</button><button type="button" id="recv">Scan a friend's code</button></div>
 <input type="file" id="camFile" accept="image/*" capture="environment" hidden><input type="file" id="picFile" accept="image/*" hidden></div>
 <label>Store or brand<input id="f-name" maxlength="60" autocomplete="off"></label>
 <div class="two"><label>Balance ($)<input id="f-bal" inputmode="decimal" autocomplete="off" placeholder="25.00"></label>
@@ -130,11 +130,17 @@
 <p class="tip" id="payTip"></p>
 <div class="row"><button class="go" id="payUsed">I used this card</button><button data-close>Close</button></div></dialog>
 
+<dialog id="recvDlg" aria-labelledby="recvTitle"><h2 id="recvTitle">Scan a friend's code</h2>
+<div id="recvLive"><div class="cam"><video id="cam" playsinline muted autoplay></video><i></i></div><p id="recvMsg" role="status"></p>
+<div class="row"><button id="recvPhoto">Take a photo instead</button><button data-close>Cancel</button></div></div>
+<div id="recvGot" hidden><div class="face" id="recvCard"></div><p id="recvNote"></p>
+<div class="row"><button class="go" id="recvSave">Add to my wallet</button><button data-close>Not now</button></div></div></dialog>
+
 <dialog id="askDlg" aria-labelledby="askTitle"><h2 id="askTitle"></h2><p id="askText"></p>
 <div class="row"><button class="bad" id="askYes">Delete</button><button data-close>Keep it</button></div></dialog>
 
 <dialog id="qrDlg" aria-labelledby="qrTitle"><h2 id="qrTitle"></h2><div class="qr" id="qr"></div><p id="qrText"></p>
-<div class="row"><button class="go" id="qrLink">Send the link</button><button id="qrDel">Delete it from my wallet</button><button data-close>Close</button></div></dialog>
+<div class="row"><button class="go" id="qrLink">Send the link</button><button id="qrDel">They got it. Remove it from mine</button><button data-close>Close</button></div></dialog>
 <div id="toast" role="status" popover="manual" hidden><span></span><button hidden>Undo</button></div>
 <script src="app.js"></script>
 </body></html>

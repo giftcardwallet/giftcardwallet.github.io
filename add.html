@@ -3,9 +3,9 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Add alerts to your calendar</title>
 <link rel="icon" href="icons/icon-192.png"><link rel="stylesheet" href="style.css"><script src="look.js"></script>
-<style>.ev{list-style:none;padding:0;margin:18px 0}.ev li{border-top:1px solid var(--line);padding:12px 0}.ev a{display:inline-block;padding:10px 0;color:inherit}</style></head><body>
-<header><h1>Add alerts to your calendar</h1><p id="n"></p><a class="btn go" id="go">Add to Calendar</a></header>
-<main><p id="how">Tap Add to Calendar. Your iPhone then shows the alerts and lets you pick a calendar.</p>
+<style>.back{margin-bottom:16px;border-color:color-mix(in srgb,var(--hink) 50%,transparent)}#done{margin:0 0 14px}.ev{list-style:none;padding:0;margin:18px 0}.ev li{border-top:1px solid var(--line);padding:12px 0}.ev a{display:inline-block;padding:10px 0;color:inherit}</style></head><body>
+<header><a class="btn back" id="back" href="./">‹ Back to my wallet</a><h1>Add alerts to your calendar</h1><p id="n"></p><a class="btn go" id="go">Add to Calendar</a></header>
+<main><div class="note" id="done" hidden><p>All set? You can go back now.</p><a class="btn go" id="back2" href="./">Back to my wallet</a></div><p id="how">Tap Add to Calendar. Your iPhone then shows the alerts and lets you pick a calendar.</p>
 <ul class="ev" id="ev"></ul>
-<p class="hint">This page receives only the names and dates below. It does not see your card numbers or balances. You can close it when you finish.</p></main>
+<p class="hint">This page receives only the names and dates below. It does not see your card numbers or balances.</p></main>
 <script src="add.js"></script></body></html>
